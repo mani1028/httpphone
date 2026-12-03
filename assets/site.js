@@ -130,8 +130,6 @@
     const showApk = (url) => {
       apkLink.href = url
       apkLink.hidden = false
-      $('[data-apk-pending]').hidden = true
-      $('[data-apk-note]').hidden = true
     }
     if (apk) showApk(apk)
     else if (apkSource === 'local' && location.protocol !== 'file:') {
@@ -151,8 +149,30 @@
   const storeLink = $('[data-appstore-download]')
   if (store && store.pathname.replaceAll('/', '') && storeLink) {
     storeLink.href = store
-    $('[data-appstore-label]').textContent = 'Get it on PhonePe Appstore'
-    $('[data-appstore-pending]').hidden = true
+    storeLink.hidden = false
+  }
+
+  /* Open the workspace URL supplied by the user. */
+  const portal = $('[data-portal-launch]')
+  if (portal) {
+    const address = $('#portal-url', portal)
+    portal.hidden = false
+    address.addEventListener('input', () => address.setCustomValidity(''))
+    portal.addEventListener('submit', event => {
+      event.preventDefault()
+      let url
+      try {
+        url = new URL(address.value)
+      } catch {
+        url = null
+      }
+      if (!url || url.protocol !== 'https:' || url.username || url.password) {
+        address.setCustomValidity('Enter an HTTPS gateway address without a username or password.')
+        address.reportValidity()
+        return
+      }
+      location.assign(url.href)
+    })
   }
 
   /* Highlight the nav link of the section in view */

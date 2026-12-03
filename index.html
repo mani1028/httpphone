@@ -12,7 +12,7 @@
   <!-- Optional for custom domains: https://github.com/OWNER/REPO. On OWNER.github.io it is detected automatically. -->
   <meta name="repository" content="https://github.com/mani1028/httpphone">
   <!-- Use local, a published GitHub APK URL, or latest-release for an asset named HTTPPhone.apk. -->
-  <meta name="android-apk" content="local">
+  <meta name="android-apk" content="latest-release">
   <!-- Set this to HTTPPhone's public PhonePe Appstore listing URL once published. -->
   <meta name="android-appstore" content="">
   <meta property="og:type" content="website">
@@ -81,12 +81,12 @@
       <nav id="nav" class="nav" aria-label="Primary">
         <a href="#how">How it works</a>
         <a href="#api">API</a>
-        <a href="#android-downloads">Download app</a>
+        <a href="#quickstart">Open portal</a>
         <a href="#docs">Docs</a>
       </nav>
       <div class="bar-actions">
         <a class="btn btn-ghost" data-repo href="#" hidden><svg class="i" aria-hidden="true"><use href="#i-git-branch"/></svg>Repository</a>
-        <a class="btn btn-primary" href="#quickstart">Get started</a>
+        <a class="btn btn-primary" href="#android-downloads">Download app</a>
         <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav" aria-label="Menu">
           <svg class="i" width="22" height="22" aria-hidden="true"><use href="#i-menu"/></svg>
         </button>
@@ -103,8 +103,8 @@
           <h1 id="hero-title">Send texts and make calls <em>with your own SIM.</em></h1>
           <p class="lede">Connect an Android phone to HTTPPhone. Send SMS and place calls from your backend, then get delivery and call updates through signed webhooks.</p>
           <div class="cta-row">
-            <a class="btn btn-primary btn-lg" href="#quickstart">Get started<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
-            <a class="btn btn-ghost btn-lg" href="#api">Explore the API</a>
+            <a class="btn btn-primary btn-lg" href="#android-downloads"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Download for Android</a>
+            <a class="btn btn-ghost btn-lg" href="#quickstart">Open portal</a>
           </div>
           <p class="hero-note"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Uses your existing SIM plan</p>
         </div>
@@ -421,19 +421,18 @@ HTTPPHONE_PROVIDER=handset
               <img class="download-logo" src="assets/apple-touch-icon.png" width="56" height="56" alt="">
               <div>
                 <h3 id="android-download-title">HTTPPhone for Android</h3>
-                <p class="download-note">Android 7 or later</p>
+                <p class="download-note">Android 7 or later · 32-bit and 64-bit ARM</p>
               </div>
             </div>
             <div class="download-actions">
-              <a class="btn btn-primary" data-apk-download hidden><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Download APK</a>
-              <a class="btn btn-primary" data-apk-pending href="#android-build"><svg class="i" aria-hidden="true"><use href="#i-code"/></svg>Build from source</a>
-              <a class="btn btn-ghost" data-appstore-download href="https://www.phonepeappstore.com/">
-                <span data-appstore-label>Browse PhonePe Appstore</span><svg class="i" aria-hidden="true"><use href="#i-external-link"/></svg>
+              <a class="btn btn-primary" data-apk-download href="https://github.com/mani1028/httpphone/releases"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Download APK</a>
+              <a class="btn btn-ghost" href="#quickstart">Open portal</a>
+              <a class="btn btn-ghost" data-appstore-download hidden>
+                Get it on PhonePe Appstore<svg class="i" aria-hidden="true"><use href="#i-external-link"/></svg>
               </a>
             </div>
             <div class="download-notes">
-              <p class="download-note" data-apk-note>The public APK has yet to be published.</p>
-              <p class="download-note" data-appstore-pending>The PhonePe Appstore listing is pending.</p>
+              <p class="download-note">Open the downloaded APK to install HTTPPhone. If Android asks, allow installs from your browser.</p>
               <p class="download-note"><a href="privacy.html">App privacy policy</a></p>
             </div>
           </section>
@@ -494,7 +493,7 @@ HTTPPHONE_PROVIDER=handset
           <div class="card">
             <h3>Release status and limits</h3>
             <div class="rows">
-              <div class="row-item"><span><a href="#android-downloads">Android downloads</a><small>Build a signed APK with your own keystore. See the download section for public APK and PhonePe Appstore availability.</small></span></div>
+              <div class="row-item"><span><a href="#android-downloads">Android downloads</a><small>Download the signed Android app and connect it to your self-hosted gateway.</small></span></div>
               <div class="row-item"><span>Physical phone and carrier testing<small>Delivery receipts, dual SIM, reboot and Android battery behaviour still need broader testing across phones and carriers.</small></span></div>
               <div class="row-item"><span>Self-hosted gateway<small>The current deployment uses one gateway process per SQLite database. A managed, multi-tenant service is planned.</small></span></div>
               <div class="row-item"><span>Official WhatsApp Business API<small>Production WhatsApp delivery requires a separate official integration.</small></span><span class="badge idle">Unavailable</span></div>
@@ -509,69 +508,30 @@ HTTPPHONE_PROVIDER=handset
     <section class="section" id="quickstart" aria-labelledby="qs-title">
       <div class="wrap">
         <div class="section-head">
-          <p class="eyebrow">Quick start</p>
-          <h2 id="qs-title">Run it locally in a few minutes</h2>
-          <p>Start with Python 3.12 and Node.js. Use Test mode to try the dispatch flow without a phone. To verify real SMS and SIM calls, pair an Android phone with an active SIM and use a test number you control.</p>
+          <h2 id="qs-title">Open your HTTPPhone portal</h2>
+          <p>Enter the HTTPS address of your self-hosted gateway. If someone else hosts your workspace, ask them for the address.</p>
         </div>
+        <form class="portal-launch" data-portal-launch hidden>
+          <label for="portal-url">Gateway address</label>
+          <div class="portal-input">
+            <input id="portal-url" name="portal-url" type="url" placeholder="https://gateway.example.com"
+              required maxlength="2048" autocomplete="url" spellcheck="false">
+            <button class="btn btn-primary" type="submit">Open portal<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
+          </div>
+        </form>
+        <p class="portal-help">Hosting your own workspace? <a href="docs/DEPLOYMENT.md" data-doc="docs/DEPLOYMENT.md">Deploy the gateway and portal</a>.</p>
         <div class="qs">
           <div class="qs-step">
             <span class="qs-num" aria-hidden="true">1</span>
-            <div>
-              <h3>Start the gateway and portal</h3>
-              <p>The launcher builds the portal, creates a local workspace and prints a one-time setup code for your first account.</p>
-              <div class="code">
-                <div class="code-head"><span>terminal</span><button type="button" class="copy" data-copy="code-run"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div>
-                <pre><code id="code-run">python3.12 -m venv .venv
-.venv/bin/python -m pip install -r backend/requirements.txt
-npm --prefix frontend ci
-.venv/bin/python scripts/run_local.py   <span class="c"># open http://127.0.0.1:8000 and use the setup code</span></code></pre>
-              </div>
-            </div>
+            <div><h3>Install HTTPPhone</h3><p><a href="#android-downloads">Download the Android app</a> and open the APK to install it.</p></div>
           </div>
           <div class="qs-step">
             <span class="qs-num" aria-hidden="true">2</span>
-            <div>
-              <h3 id="android-build">Pair your Android phone</h3>
-              <p><a href="#android-downloads">Download the companion</a> or build it below. In the portal, open <b>Phones → Add phone</b> and create a pairing code. Enter the server address and code in the app, allow the SMS and phone permissions, and tap <b>Start gateway</b>. To test over the same Wi-Fi, start the gateway with <code>scripts/run_local.py --lan YOUR_LAN_IP</code> and use the printed HTTP address in the debug app.</p>
-              <div class="code">
-                <div class="code-head"><span>terminal</span><button type="button" class="copy" data-copy="code-apk"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div>
-                <pre><code id="code-apk">cd mobile &amp;&amp; npm install
-export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
-export ANDROID_HOME="$HOME/Library/Android/sdk"
-cd android &amp;&amp; ./gradlew assembleDebug
-"$ANDROID_HOME/platform-tools/adb" install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
-              </div>
-            </div>
+            <div><h3>Sign in and add your phone</h3><p>In the portal, go to <strong>Phones → Add phone</strong> to get an 8-digit pairing code.</p></div>
           </div>
           <div class="qs-step">
             <span class="qs-num" aria-hidden="true">3</span>
-            <div>
-              <h3>Create a key and send your first SMS</h3>
-              <p>In <b>API keys</b>, create a key with the <b>Send messages &amp; calls</b> scope and copy the secret. For encrypted keys, use <b>Manage → View secret → Copy secret</b> to copy it again. Authorise the recipient in the portal, then call the API from your server.</p>
-              <div class="code">
-                <div class="code-head"><span>terminal</span><button type="button" class="copy" data-copy="code-first"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div>
-                <pre><code id="code-first">export HTTPPHONE_API_BASE_URL=http://127.0.0.1:8000
-export HTTPPHONE_API_KEY=paste-your-api-key
-
-curl -sS "$HTTPPHONE_API_BASE_URL/v1/messages" \
-  -H "Authorization: Bearer $HTTPPHONE_API_KEY" \
-  -H "Idempotency-Key: hello-1" \
-  -H "Content-Type: application/json" \
-  -d '{"provider":"handset","recipient":"+12025550123","text":"Hello from HTTPPhone"}'</code></pre>
-              </div>
-            </div>
-          </div>
-          <div class="qs-step">
-            <span class="qs-num" aria-hidden="true">4</span>
-            <div>
-              <h3>Deploy when you are ready</h3>
-              <p>Copy <code>.env.example</code> to <code>.env</code>, set <code>HTTPPHONE_DATA_KEY</code>, and run it with Docker Compose behind HTTPS. Run one gateway process per SQLite database.</p>
-              <div class="code">
-                <div class="code-head"><span>terminal</span><button type="button" class="copy" data-copy="code-deploy"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div>
-                <pre><code id="code-deploy">cp .env.example .env   <span class="c"># set HTTPPHONE_DATA_KEY and any optional routes</span>
-docker compose up --build -d</code></pre>
-              </div>
-            </div>
+            <div><h3>Pair and start the gateway</h3><p>Enter the gateway address and pairing code in the app. Allow the permissions for your chosen services and tap <strong>Start gateway</strong>. Once your phone shows <strong>Online</strong> in the portal, try sending a test SMS to your own number.</p></div>
           </div>
         </div>
       </div>
@@ -652,9 +612,9 @@ docker compose up --build -d</code></pre>
       <div class="wrap">
         <div class="cta-band">
           <h2 id="cta-title">Turn the phone in your drawer into an API</h2>
-          <p>Pair a phone, create a key and send your first SMS in minutes. Everything runs on infrastructure you control.</p>
+          <p>Install the Android app, then pair your phone with your self-hosted gateway.</p>
           <div class="cta-row">
-            <a class="btn btn-light btn-lg" href="#quickstart">Get started<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
+            <a class="btn btn-light btn-lg" href="#android-downloads">Download for Android<svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a>
             <a class="btn btn-outline-light btn-lg" href="docs/DEVELOPER.md" data-doc="docs/DEVELOPER.md"><svg class="i" aria-hidden="true"><use href="#i-book-open"/></svg>Read the docs</a>
           </div>
         </div>

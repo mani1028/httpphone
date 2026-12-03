@@ -57,5 +57,5 @@ Back up the keystore and its passwords somewhere safe and separate: Android only
 
 - **Local testing.** Start the gateway with `scripts/run_local.py`. If `mobile/android/app/build/outputs/apk/debug/app-debug.apk` exists, **Phones → Add phone** offers **Download test APK**. This option is enabled only by the local launcher by default.
 - **Self-hosted portal.** From the project root, copy the verified release-signed APK to `frontend/public/downloads/HTTPPhone.apk`, then rebuild the frontend or Docker image. The portal serves the file directly from `/downloads/HTTPPhone.apk`.
-- **Public landing page.** Include `frontend/public/downloads/HTTPPhone.apk` in the deployed static files, or attach the signed file as `HTTPPhone.apk` to a public GitHub release and set the `android-apk` metadata in `index.html` to `latest-release`.
+- **Public landing page.** Attach the signed APK as `HTTPPhone.apk` to the latest public GitHub release. The website's **Download APK** button uses that release. **Open portal** takes users to the HTTPS gateway address they enter.
 - **PhonePe Appstore.** Submit the signed Android build to [PhonePe’s Developer Console](https://developer.phonepeappstore.com/). After approval, set `HTTPPHONE_ANDROID_STORE_URL` on the gateway and `android-appstore` in `index.html` to the public HTTPPhone listing URL.

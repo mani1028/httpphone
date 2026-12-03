@@ -378,6 +378,17 @@ table.t code, .inline code, .faq code, .card code { font-size: 0.84em; padding: 
 .legal .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 1.5rem; padding-block: 1.1rem; color: rgba(255, 255, 255, 0.62); font-size: 0.82rem; }
 .legal a { color: rgba(255, 255, 255, 0.82); }
 
+/* Privacy policy */
+.policy { max-width: 53rem; }
+.policy h1 { font-size: clamp(2.35rem, 6vw, 3.6rem); }
+.policy h2 { margin-bottom: 0.55rem; font-size: 1.35rem; }
+.policy section { margin-top: 2rem; }
+.policy p, .policy li { color: var(--ink-2); overflow-wrap: anywhere; }
+.policy p + p { margin-top: 0.8rem; }
+.policy .policy-date { margin-top: 0.5rem; color: var(--muted); font-size: 0.95rem; }
+.policy ul { list-style: disc; margin: 0.6rem 0; padding-inline-start: 1.3rem; }
+.policy li + li { margin-top: 0.6rem; }
+
 /* Responsive */
 @media (max-width: 1040px) {
   .docs { grid-template-columns: repeat(2, minmax(0, 1fr)); }

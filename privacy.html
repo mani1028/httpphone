@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="How HTTPPhone handles data in the Android app, self-hosted gateway and public website.">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Privacy Policy · HTTPPhone</title>
+  <link rel="icon" href="assets/favicon.png" type="image/png" sizes="128x128">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap bar">
+      <a class="brand" href="./" aria-label="HTTPPhone home">
+        <img class="wordmark" src="assets/logo.png" width="196" height="28" alt="HTTPPhone">
+      </a>
+      <a class="btn btn-ghost" href="./">Back to website</a>
+    </div>
+  </header>
+
+  <main class="section alt" id="main">
+    <article class="wrap policy">
+      <header>
+        <h1>Privacy Policy</h1>
+        <p class="policy-date">Effective <time datetime="2026-12-03">3 December 2026</time></p>
+        <p>This policy covers the HTTPPhone Android app, the self-hosted gateway and portal, and the HTTPPhone project website. You connect the app to a gateway that you or your organisation operates. The workspace operator controls who can access workspace data, how the server is configured, and which integrations are enabled.</p>
+      </header>
+
+      <section aria-labelledby="data-title">
+        <h2 id="data-title">Data HTTPPhone processes</h2>
+        <ul>
+          <li><strong>SMS and messaging.</strong> The gateway processes sender and recipient numbers, message content, timestamps, and delivery or failure status. With SMS enabled, the phone forwards newly received SMS to the paired workspace. These messages can include private messages and codes received from other services. The Android app can queue incoming texts locally when the gateway is unavailable.</li>
+          <li><strong>Calls.</strong> HTTPPhone processes dialled numbers, timestamps, and call status. The Android app does not record SIM call audio. Browser calls use your microphone with browser permission. The gateway processes the audio during the session and keeps call status history without storing audio or transcripts.</li>
+          <li><strong>Accounts and devices.</strong> The gateway stores usernames, password hashes, optional passkey public credentials, and session information such as IP addresses and browser details. Pairing uses a device identifier and a device token. The app stores its gateway address, pairing settings and recent activity on the phone. The portal uses a session cookie for account sign-in and browser session storage when you sign in with an access key.</li>
+          <li><strong>Consent and security.</strong> The gateway keeps consent and opt-out records, administrative audit events, and security logs. Audit records can include IP addresses, identifiers and masked phone numbers.</li>
+          <li><strong>Public website.</strong> The project website contains no advertising or analytics scripts. Its hosting provider may log IP addresses and request details as part of hosting and security.</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="permissions-title">
+        <h2 id="permissions-title">Android permissions</h2>
+        <ul>
+          <li><strong>Send and receive SMS.</strong> Used to send queued texts through your SIM and forward newly received SMS while the SMS channel is enabled.</li>
+          <li><strong>Phone and phone state.</strong> Used to place requested outbound calls, select an available SIM on supported devices, and report call status.</li>
+          <li><strong>Network, notifications and background operation.</strong> Used to reach the paired gateway, show the running-service notification and keep the service available while you have it enabled.</li>
+          <li><strong>Optional WhatsApp Accessibility service.</strong> Enable it in Android settings only if you want to test sending through the WhatsApp account already signed in on your device. During a queued test send, the service reads relevant WhatsApp screen elements to check the prefilled message, press Send and confirm the result. The gateway receives the job result. You can turn this service off at any time in Android Accessibility settings.</li>
+        </ul>
+        <p>The Android app does not request location, contacts, camera or microphone permissions.</p>
+      </section>
+
+      <section aria-labelledby="sharing-title">
+        <h2 id="sharing-title">Who can receive data</h2>
+        <p>Workspace users and integrations with sufficient permissions can access job data and message content. If the operator configures webhooks, the gateway sends the selected events and their payloads to the configured destination. Your mobile carrier handles live SMS and SIM calls. If you enable an optional route, WhatsApp receives the test message, an Android Local Server receives the SMS job, or OpenAI receives browser call audio when the AI voice agent is selected. These services handle data under their own terms and policies.</p>
+      </section>
+
+      <section aria-labelledby="retention-title">
+        <h2 id="retention-title">Retention and security</h2>
+        <p>Default gateway retention is 30 days for job activity and message text, 7 days for received SMS and queued webhook payloads, 730 days from the last update for consent records, and 365 days for audit records. Operators can change some of these periods. Backups and external webhook recipients can retain their own copies. Account and pairing records are stored separately from job history.</p>
+        <p>The release app connects over HTTPS. The workspace operator can configure encryption for sensitive gateway data, including message text and webhook secrets, and is responsible for securing the server and its backups.</p>
+      </section>
+
+      <section aria-labelledby="choices-title">
+        <h2 id="choices-title">Your choices and data requests</h2>
+        <p>Use Android settings to withdraw permissions. You can also stop the gateway, ask the workspace administrator to remove the phone pairing, and clear the app’s local data in Android settings. Removing local data does not delete records already sent to the server.</p>
+        <p>For access, correction or deletion of workspace data, contact the workspace operator. A workspace administrator can erase records tied to a phone number under <strong>Settings → Privacy and audit log</strong>. Copies held in backups or by other services are subject to their own retention and deletion rules.</p>
+      </section>
+
+      <section aria-labelledby="contact-title">
+        <h2 id="contact-title">Privacy contact</h2>
+        <p>For questions about the HTTPPhone app or project website, contact the project maintainer, Manikanta Chelamalla, at <a href="mailto:chelamalla.manikanta28@gmail.com">chelamalla.manikanta28@gmail.com</a>. For questions about a specific workspace, contact its operator first.</p>
+      </section>
+    </article>
+  </main>
+</body>
+</html>

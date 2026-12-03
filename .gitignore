@@ -1,3 +1,5 @@
+.DS_Store
+/generated_images/
 .venv/
 __pycache__/
 *.pyc
@@ -5,12 +7,14 @@ __pycache__/
 data/
 node_modules/
 frontend/dist/
+frontend/tsconfig.tsbuildinfo
 frontend/public/downloads/*.apk
 mobile/.gradle-home/
 mobile/android/.gradle/
 mobile/android/.kotlin/
 mobile/android/build/
 mobile/android/app/build/
+mobile/android/app/.cxx/
 mobile/android/local.properties
 
 # Android release signing

@@ -19,7 +19,6 @@ Exact pinned versions live in `backend/requirements.txt`, `frontend/package-lock
 | --- | --- | --- | --- |
 | [httpSMS](https://github.com/NdoleStudio/httpsms) | NdoleStudio | Pairing UX, HTTP SMS gateway patterns | Ideas only; not copied wholesale |
 | [android-sms-gateway](https://github.com/capcom6/android-sms-gateway) | capcom6 / android-sms-gateway | Local Server SMS, multipart, webhooks | Optional integration via HTTP; Apache-2.0 client exists |
-| [plivo-python](https://github.com/plivo/plivo-python) | Plivo | Cloud voice API shapes | HTTPPhone uses HTTPX against Plivo REST, not the full SDK tree |
 | [baresip](https://github.com/baresip/baresip) / [Asterisk](https://github.com/asterisk/asterisk) | Community | Future SIP / media | **Not bundled.** Review GPL/AGPL obligations before embedding |
 | [pipecat](https://github.com/pipecat-ai/pipecat) | Daily / Pipecat | AI media pipelines | Belongs with AI4Calling; keep out of SMS-only installs |
 | [android-voice-sip-agent](https://github.com/sparkcyf/android-voice-sip-agent) | sparkcyf | Experimental SIM/SIP bridging | Experimental; validate license and Android limits before adoption |

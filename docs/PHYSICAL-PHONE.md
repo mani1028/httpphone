@@ -1,6 +1,6 @@
 # Connect a physical Android phone to HTTPPhone
 
-## Primary path (Plivo replacement)
+## Pair the HTTPPhone companion
 
 | Step | Action |
 | --- | --- |
@@ -18,8 +18,7 @@ SMS jobs are sent through the SIM. Inbound SMS on the same SIM is uploaded to th
 | Feature | When |
 | --- | --- |
 | Android Local Server (`provider: "android"`) | Existing SMS Gateway for Android on a private network |
-| MSG91 | Approved cloud SMS / OTP templates |
-| Plivo | Cloud voice or AI agent audio beyond simple dial |
+| Browser calls (`provider: "web"`) | Real-time voice from a browser link |
 | Simulator | Local tests with no carrier cost |
 
 Local Server setup (credentials, inbox webhooks) remains documented under [INTEGRATIONS.md](INTEGRATIONS.md). Prefer the paired companion for the default product loop.

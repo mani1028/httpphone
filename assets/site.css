@@ -221,10 +221,24 @@ h3 { font-size: 1.05rem; font-weight: 700; letter-spacing: -0.02em; }
 .section.flush-top { padding-top: 0; }
 .mt { margin-top: 1rem; }
 .section-head-copy { margin-top: 0.9rem; color: var(--muted); font-size: 1.08rem; }
-.android-downloads { margin-top: 1.25rem; padding: 1rem; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); scroll-margin-top: 5rem; }
-.android-downloads .cta-row { margin-top: 0.75rem; gap: 0.5rem; }
-.android-downloads [aria-disabled="true"] { color: var(--muted); background: var(--soft); cursor: default; }
-.download-note { margin-top: 0.65rem; color: var(--muted); font-size: 0.875rem; }
+.android-downloads {
+  display: grid; gap: 0.85rem; margin-top: 1.35rem; padding: clamp(0.9rem, 3vw, 1.4rem);
+  border: 1px solid var(--accent-line); border-radius: var(--radius);
+  background: linear-gradient(135deg, var(--accent-soft), var(--surface) 76%); scroll-margin-top: 5rem;
+}
+.download-heading { display: flex; align-items: center; gap: 0.85rem; }
+.download-heading h3 { font-size: 1.2rem; line-height: 1.25; }
+.download-logo { flex: none; width: 56px; height: 56px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.download-actions { display: flex; flex-wrap: wrap; gap: 0.55rem; }
+.download-actions .btn { max-width: 100%; padding-inline: 0.9rem; text-align: center; }
+.download-note { color: var(--muted); font-size: 0.875rem; line-height: 1.45; }
+.download-heading .download-note { margin-top: 0.15rem; }
+.download-notes { display: grid; gap: 0.25rem; }
+.download-notes:has(> :not([hidden])) { margin-top: 0.1rem; }
+.download-notes:not(:has(> :not([hidden]))) { display: none; }
+@media (max-width: 520px) {
+  .download-actions .btn { width: 100%; }
+}
 #webhooks { margin-top: clamp(40px, 6vw, 72px); }
 .webhook-title { font-size: clamp(1.4rem, 2.6vw, 1.9rem); }
 

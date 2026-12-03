@@ -55,6 +55,23 @@ class Base(unittest.TestCase):
         return {"X-CSRF-Token": client.get("/v1/auth/state").json()["session"]["csrf"]}
 
 
+class PasswordMemoryTests(Base):
+    def test_dummy_keeps_default_argon2_parameters(self):
+        self.assertFalse(PasswordHasher().check_needs_rehash(accounts._DUMMY))
+
+    def test_busy_password_slot_does_not_throttle_a_valid_account_or_block_health(self):
+        with self.fresh() as client:
+            self.assertEqual(self.setup_account(client).status_code, 200)
+            data = {"username": "owner", "password": PASSWORD}
+            with accounts._password_slot():
+                for _ in range(6):
+                    busy = client.post("/v1/auth/login", json=data)
+                    self.assertEqual(busy.status_code, 503)
+                    self.assertEqual(busy.headers["Retry-After"], "1")
+                self.assertEqual(client.get("/health").status_code, 200)
+            self.assertEqual(client.post("/v1/auth/login", json=data).status_code, 200)
+
+
 class SetupTests(Base):
     def test_a_new_server_asks_for_setup_and_keeps_the_code_private(self):
         with self.fresh() as client:

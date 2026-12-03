@@ -1,5 +1,5 @@
 /* HTTPPhone marketing site — progressive enhancement only. The page is fully readable without this file.
-   No network requests, no innerHTML, no third-party code (CSP: script-src 'self'). */
+   Checks the same-origin APK when configured. No third-party scripts. */
 (() => {
   'use strict'
 
@@ -121,23 +121,37 @@
       return null
     }
   }
-  const latestApk = $('meta[name="android-apk"]')?.content.trim() === 'latest-release'
-  const apk = latestApk && repository
+  const apkSource = $('meta[name="android-apk"]')?.content.trim()
+  const apk = apkSource === 'latest-release' && repository
     ? `${repository}/releases/latest/download/HTTPPhone.apk`
     : configuredUrl('android-apk', ['github.com', 'raw.githubusercontent.com'])
   const apkLink = $('[data-apk-download]')
-  if (apk && apkLink) {
-    apkLink.href = apk
-    apkLink.hidden = false
-    $('[data-apk-pending]').hidden = true
+  if (apkLink) {
+    const showApk = (url) => {
+      apkLink.href = url
+      apkLink.hidden = false
+      $('[data-apk-pending]').hidden = true
+      $('[data-apk-note]').hidden = true
+    }
+    if (apk) showApk(apk)
+    else if (apkSource === 'local' && location.protocol !== 'file:') {
+      const path = 'frontend/public/downloads/HTTPPhone.apk'
+      fetch(path, { method: 'HEAD' }).then(response => {
+        const type = response.headers.get('content-type')?.split(';')[0]
+        if (response.ok && ['application/vnd.android.package-archive', 'application/octet-stream'].includes(type)) {
+          apkLink.download = 'HTTPPhone.apk'
+          showApk(path)
+        }
+      }).catch(() => {})
+    }
   }
   const store = configuredUrl('android-appstore', [
     'www.phonepeappstore.com', 'phonepeappstore.com', 'www.indusappstore.com', 'indusappstore.com',
   ])
   const storeLink = $('[data-appstore-download]')
-  if (store && store.pathname !== '/' && storeLink) {
+  if (store && store.pathname.replaceAll('/', '') && storeLink) {
     storeLink.href = store
-    storeLink.textContent = 'Get it on PhonePe Appstore'
+    $('[data-appstore-label]').textContent = 'Get it on PhonePe Appstore'
     $('[data-appstore-pending]').hidden = true
   }
 

@@ -373,7 +373,7 @@ function Workspace({ session, leave }: { session: SignedIn; leave: (reason?: str
           updated={updateWebhookStatus} />}
         <Suspense fallback={<p className="muted" role="status">Loading tools…</p>}>
           {page === 'OTP' && <OTPPage api={api} status={status} retries={retries.current} paired={paired} />}
-          {page === 'Campaigns' && <CampaignPage api={api} status={status} />}
+          {page === 'Campaigns' && <CampaignPage api={api} />}
           {page === 'Developers' && <DeveloperPage status={status} paired={paired}
             openKeys={() => navigate('API keys')} openRoutes={() => navigate('Integrations')} openWebhooks={() => navigate('Webhooks')} />}
         </Suspense>
@@ -432,6 +432,7 @@ function IntegrationsHub({ status, paired, onNavigate }: {
 }
 
 type PairingCode = { code: string; expires: number; device_id: string }
+type AndroidDownloads = { apk: string | null; test_apk: string | null; store: string | null }
 
 function PhonePairing({ api, status, phones, reconnectPhone, onClose, onConnected, onRefresh }: {
   api: Api; status: Status; phones: PhoneInfo[]; reconnectPhone?: PhoneInfo; onClose: () => void;
@@ -449,12 +450,21 @@ function PhonePairing({ api, status, phones, reconnectPhone, onClose, onConnecte
   const [copied, setCopied] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [downloads, setDownloads] = useState<AndroidDownloads>()
   const connected = pairing && phones.find(device => reconnectPhone
     ? device.id === reconnectPhone.id && device.last_reconnect_id === pairing.device_id
     : device.id === pairing.device_id)
   const canCreateCode = Boolean(reconnectPhone) || Object.values(channels).some(Boolean)
   const seconds = pairing ? Math.max(0, Math.ceil(pairing.expires - now / 1000)) : 0
   const countdown = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+
+  useEffect(() => {
+    let open = true
+    void api<AndroidDownloads>('/v1/android/downloads').then(result => {
+      if (open) setDownloads(result)
+    }).catch(() => {})
+    return () => { open = false }
+  }, [api])
 
   useEffect(() => {
     const element = dialog.current
@@ -512,6 +522,13 @@ function PhonePairing({ api, status, phones, reconnectPhone, onClose, onConnecte
       </button>
     </div>
     {error && <Notice error>{error}</Notice>}
+    {!connected && downloads && <div className="row" aria-label="Android app downloads">
+      {downloads.apk && <a className="button-link" href={downloads.apk} download>Download APK</a>}
+      {downloads.test_apk && <a className="button-link" href={downloads.test_apk} download>Download test APK</a>}
+      <a href={downloads.store ?? 'https://www.phonepeappstore.com/'} target="_blank" rel="noopener noreferrer">
+        {downloads.store ? 'Get it on PhonePe Appstore' : 'Browse PhonePe Appstore'}
+      </a>
+    </div>}
     {connected ? <div className="pair-confirmation" role="status">
       <div className="row"><strong>{connected.name}</strong><State value={connected.online ? 'online' : 'paired'} /></div>
       <p className="muted">{connected.online
@@ -1419,7 +1436,6 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
       setRecordConsent(false)
       setRecipient('')
       setBody('')
-      setSpeech('')
       setShowCompose(false)
       if (offset) setOffset(0)
       else await refresh()

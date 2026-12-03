@@ -6,19 +6,15 @@ HTTPPhone is an **API-first automation platform** for developers (same idea as h
 
 See [DEVELOPER.md](DEVELOPER.md) for the short developer contract.
 
-| Capability | Website release | Live prerequisite |
-| --- | --- | --- |
-| Service SMS | Send, track and cancel queued requests. Use the portal or HTTP API. | Approved MSG91 service template, or an authorized Android SMS gateway. |
-| Voice | Send spoken notices through Plivo. Connected AI4Calling agents are optional. View and end calls. | Plivo account, approved caller ID, public HTTPS callbacks and an AI4Calling broker for agent calls. |
-| OTP | Issue and verify six-digit codes. Codes expire after five minutes, are single-use and lock after five incorrect attempts. | Dedicated approved MSG91 template and server-side secret. |
-| Promotional SMS | Create a draft, enter up to 100 recipients, collect explicit opt-in, launch, stop and see per-recipient status. | Approved MSG91 promotional template and approved sender and routing setup. |
-| Promotional voice | Create and track opt-in voice campaigns. The script and caller ID come from the server operator. | An approved promotional voice route and caller ID, approved script and reachable Plivo callbacks. |
-| WhatsApp | Service (`POST /v1/whatsapp/messages`), OTP (`provider: msg91_whatsapp`), and promo campaigns on channel `whatsapp`. | MSG91 WhatsApp integrated number, approved authentication / marketing / utility templates, `HTTPPHONE_OTP_SECRET`, webhook secret, and marketing opt-in per recipient. |
-| Mobile app | Website-first release. The browser portal can be used on a phone. | Build a companion app after web and carrier acceptance. |
+| Capability | Website release |
+| --- | --- |
+| SMS | Send from a paired handset or Android Local Server. Track and cancel queued requests. |
+| Voice | Dial from a paired handset or create a browser call link. |
+| OTP | Test six-digit codes with the simulator or the experimental handset WhatsApp route. |
+| Campaigns | Simulate opt-in campaigns and see per-recipient status. |
+| WhatsApp | Simulate messages or send from an unlocked paired phone for testing. |
 
-MSG91 and Plivo are cloud providers. They can serve the website without a companion app. The Android SMS provider uses a physical handset running SMS Gateway for Android. See [the phone setup guide](PHYSICAL-PHONE.md). A live provider account and the correct route still need to be configured and validated.
-
-The existing SQLite database migrates on launch. Run a single gateway process per database. The server starts with simulator support alone when live environment variables are empty. Provider credentials belong to the one live workspace set in server configuration.
+The gateway uses one SQLite database and one server process. See [the Android setup guide](PHYSICAL-PHONE.md) for pairing.
 
 ## Permissions
 
@@ -82,25 +78,13 @@ curl -sS http://127.0.0.1:8000/v1/messages \
   -d '{"recipient":"+12025550123","provider":"simulator","text":"Order 582 is ready"}'
 ```
 
-Swap the endpoint to `/v1/calls` for spoken notices. The request can include `text` or an `agent` identifier for a configured live AI4Calling integration. An accepted API submission returns a job, then the portal and API show provider events as they arrive. An unresolved Plivo call becomes Unknown after 15 minutes without a provider update. Unknown status does not trigger another call.
+Use `POST /v1/calls` to test voice through the simulator, dial via a paired handset, or create a browser call link.
 
 To issue OTP, send `{"recipient":"+12025550123","provider":"simulator","purpose":"checkout"}` to `/v1/otp` with an OTP key and an idempotency key. Use the returned ID for `POST /v1/otp/{id}/verify` with `{"code":"123456"}`.
 
 ## Live provider setup
 
-### MSG91 cloud SMS
-
-Configure separate approved templates for service, OTP, and promotion. Put the matching MSG91 flow IDs in `HTTPPHONE_MSG91_SERVICE_TEMPLATE`, `HTTPPHONE_MSG91_OTP_TEMPLATE`, and `HTTPPHONE_MSG91_PROMO_TEMPLATE`. Each template must expose one variable called `VAR1`. Service and promotion send at most 120 characters in `VAR1`. OTP sends only the generated six-digit code. Configure the sender, fixed content and route at the provider.
-
-Set `HTTPPHONE_MSG91_KEY`, `HTTPPHONE_LIVE_WORKSPACE`, and independent secrets for OTP derivation and the MSG91 webhook. In **Webhook (New)** configure **On Report Received** to POST JSON to `/v1/msg91/delivery` over HTTPS and add the `X-Connect-MSG91-Secret` header. Check the provider request reference and number in the first controlled delivery. API acceptance alone does not establish delivery. The release currently enables MSG91 for Indian destinations.
-
-[MSG91 Send SMS](https://docs.msg91.com/sms/send-sms) · [MSG91 delivery webhooks](https://msg91.com/help/webhook-new/how-to-receive-sms-delivery-reports-via-webhook-new)
-
-### Plivo voice
-
-Set the existing Plivo credentials, service caller ID and public HTTPS origin. For promotions, set `HTTPPHONE_VOICE_PROMO_FROM` to an operator-approved promotional caller ID and `HTTPPHONE_VOICE_PROMO_SCRIPT` to the approved content. This is an explicit operator configuration. Confirm the provider permits this route for your account and destination before activating it. Use the separate provider integration guide for callbacks and the AI4Calling agent broker.
-
-[Plivo Calls API](https://www.plivo.com/docs/voice/api/calls) · [Plivo speech XML](https://www.plivo.com/docs/voice/xml/audio-output)
+See the [integration guide](INTEGRATIONS.md) for supported routes and [browser call setup](WEB-CALLS.md).
 
 ### India commercial rollout
 
@@ -114,6 +98,6 @@ For Indian bulk or commercial traffic, confirm sender onboarding, DLT registrati
 | --- | --- |
 | Local backend tests using a real SQLite database and provider HTTP mocks | 25 automated tests passed. |
 | Compiled web portal | Build passed. The DOM harness exercised sign-in, SMS and Voice simulator, OTP request and verification, opt-in, launch and stop. |
-| Provider accounts and actual delivery | Required before live launch. Test real SMS, OTP, voice speech, delivery receipts, opt-out and campaign stop with approved recipients. |
+| Provider accounts and actual delivery | Required before live launch. Test real SMS and dialing with approved recipients. Verify opt-out and campaign stop in the simulator. |
 | Production deployment | Verify HTTPS callbacks, fresh installation, process restart, database backup, sender routing and browser layouts in staging. |
-| Later phases | Companion app and official WhatsApp Business integration. |
+| Later phases | Official WhatsApp Business integration. |

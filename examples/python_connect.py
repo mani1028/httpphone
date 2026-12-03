@@ -1,17 +1,4 @@
-"""HTTPPhone client — Plivo-style SMS / call from your backend.
-
-Replace:
-  PLIVO_AUTH_ID + PLIVO_AUTH_TOKEN  →  HTTPPHONE_API_KEY
-  api host / portal-api             →  HTTPPHONE_API_BASE_URL
-  PLIVO_SMS_SOURCE / powerpack      →  paired phone (no env)
-
-Env (put in your app .env):
-  HTTPPHONE_API_BASE_URL=http://127.0.0.1:8000
-  HTTPPHONE_API_KEY=paste-secret-from-API-keys
-  HTTPPHONE_PROVIDER=handset
-
-Requires: pip install requests
-"""
+"""HTTPPhone client for paired Android phones and the simulator."""
 
 from __future__ import annotations
 
@@ -34,7 +21,7 @@ def _headers(idem: str) -> dict[str, str]:
 
 
 def send_sms(recipient: str, text: str) -> dict:
-    """Same job as Plivo Message API."""
+    """Queue an SMS using the configured route."""
     response = requests.post(
         f"{BASE}/v1/messages",
         headers=_headers(f"sms-{uuid.uuid4()}"),
@@ -46,7 +33,7 @@ def send_sms(recipient: str, text: str) -> dict:
 
 
 def place_call(recipient: str) -> dict:
-    """Same job as Plivo Call API. 'From' is your paired phone SIM."""
+    """Queue a voice call using the configured route."""
     response = requests.post(
         f"{BASE}/v1/calls",
         headers=_headers(f"call-{uuid.uuid4()}"),

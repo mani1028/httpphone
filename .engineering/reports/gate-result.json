@@ -1,10 +1,98 @@
 {
   "schema_version": 1,
   "stage": "change",
-  "outcome": "BLOCKED",
-  "timestamp": "2026-12-03T07:01:59.552492+00:00",
-  "blockers": [
-    "Manifest validation, repository inspection, or execution failed."
+  "outcome": "CONFIGURED_CHECKS_PASSED",
+  "timestamp": "2026-12-03T08:30:10.823123+00:00",
+  "source": {
+    "sha256": "2eb175b33c6634e68fa6acde7178fbb81a43fabc93df13ade855997741ba5ee6",
+    "commit": "da5eed1d354557cd5c4f44b7fb0043ea68a0602a",
+    "scope": "git tracked and non-ignored untracked files; ignored runtime inputs are outside scope"
+  },
+  "manifest_sha256": "42c0f5e5176795892bf3f4a37c4b6c4ac2f0af1b5c7e57efbc966570ecbe93b6",
+  "checks": [
+    {
+      "id": "lint",
+      "category": "lint",
+      "status": "PASS",
+      "exit_code": 0,
+      "duration_seconds": 0.683
+    },
+    {
+      "id": "static_analysis",
+      "category": "static_analysis",
+      "status": "PASS",
+      "exit_code": 0,
+      "duration_seconds": 0.056
+    },
+    {
+      "id": "tests",
+      "category": "tests",
+      "status": "PASS",
+      "exit_code": 0,
+      "duration_seconds": 28.739
+    },
+    {
+      "id": "secret_scan",
+      "category": "secret_scan",
+      "status": "PASS",
+      "exit_code": 0,
+      "duration_seconds": 18.495
+    },
+    {
+      "id": "dependency_scan",
+      "category": "dependency_scan",
+      "status": "PASS",
+      "exit_code": 0,
+      "duration_seconds": 36.376
+    },
+    {
+      "id": "security_scan",
+      "category": "security_scan",
+      "status": "PASS",
+      "exit_code": 0,
+      "duration_seconds": 0.574
+    },
+    {
+      "id": "build",
+      "category": "build",
+      "status": "PASS",
+      "exit_code": 0,
+      "duration_seconds": 1.041
+    },
+    {
+      "id": "authorization",
+      "category": "authorization",
+      "status": "PASS",
+      "exit_code": 0,
+      "duration_seconds": 7.203
+    },
+    {
+      "id": "database",
+      "category": "database",
+      "status": "NOT_APPLICABLE",
+      "reason": "SQLite schema is created at startup from SCHEMA strings; Alembic/Postgres not adopted for the single-instance profile."
+    },
+    {
+      "id": "workflow",
+      "category": "workflow",
+      "status": "PASS",
+      "exit_code": 0,
+      "duration_seconds": 2.151
+    },
+    {
+      "id": "accessibility",
+      "category": "accessibility",
+      "status": "NOT_APPLICABLE",
+      "reason": "No automated a11y runner configured; portal uses semantic labels and skip-link manually."
+    }
   ],
-  "notice": "Previous passing evidence is not valid for this attempted run."
+  "review": {
+    "status": "NOT_REQUIRED_FOR_CHANGE_STAGE"
+  },
+  "blockers": [],
+  "limitations": [
+    "No zero-vulnerability guarantee; test/scanner quality is not verified.",
+    "Ignored runtime inputs/provider state are not fingerprinted.",
+    "Local records/commands are editable; use protected trusted CI."
+  ]
 }

@@ -41,7 +41,9 @@
         "exec",
         "--",
         "tsc",
-        "--noEmit"
+        "--noEmit",
+        "--project",
+        "frontend/tsconfig.json"
       ],
       "cwd": ".",
       "timeout_seconds": 600,
@@ -77,15 +79,15 @@
       "category": "tests",
       "status": "configured",
       "command": [
-        ".venv/bin/python",
+        "../.venv/bin/python",
         "-m",
         "unittest",
         "discover",
         "-s",
-        "backend/tests",
+        "tests",
         "-v"
       ],
-      "cwd": ".",
+      "cwd": "backend",
       "timeout_seconds": 600,
       "stages": [
         "change",
@@ -180,17 +182,17 @@
       "category": "authorization",
       "status": "configured",
       "command": [
-        ".venv/bin/python",
+        "../.venv/bin/python",
         "-m",
         "unittest",
         "discover",
         "-s",
-        "backend/tests",
+        "tests",
         "-p",
         "test_gateway.py",
         "-v"
       ],
-      "cwd": ".",
+      "cwd": "backend",
       "timeout_seconds": 600,
       "stages": [
         "change",
@@ -218,17 +220,17 @@
       "category": "workflow",
       "status": "configured",
       "command": [
-        ".venv/bin/python",
+        "../.venv/bin/python",
         "-m",
         "unittest",
         "discover",
         "-s",
-        "backend/tests",
+        "tests",
         "-p",
         "test_handset.py",
         "-v"
       ],
-      "cwd": ".",
+      "cwd": "backend",
       "timeout_seconds": 600,
       "stages": [
         "change",

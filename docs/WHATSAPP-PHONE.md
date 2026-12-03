@@ -67,4 +67,4 @@ OTP messages skip the service consent check, because they are one-time login cod
 - Not verified on a real phone with real WhatsApp in this repository's automated tests. The automated tests cover the gateway side (routing, consent, reporting, OTP) only.
 - Account restriction or ban risk on the WhatsApp account you use.
 - No delivery or read status. No inbound messages.
-- The official route (MSG91 WhatsApp, `provider: msg91_whatsapp`) is paid and is the only supported path for production.
+- HTTPPhone supports WhatsApp simulation and experimental handset sending. Use an official WhatsApp Business integration for production delivery.

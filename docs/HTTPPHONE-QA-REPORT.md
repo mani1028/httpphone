@@ -1,5 +1,8 @@
 # HTTPPhone QA report
 
+This report records an earlier build. Its cloud-provider checks describe historical integrations that have been removed. See [the current integration guide](INTEGRATIONS.md) for supported routes.
+
+
 **Test date** 1 December 2026  
 **Build under test** Existing HTTPPhone workspace and the supplied ZIP  
 **Decision** Pass for a local simulator demo. Hold carrier pilot and production deployment pending the P1 items and physical acceptance tests.

@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>HTTPPhone — SMS and voice API powered by your own Android SIM</title>
-  <meta name="description" content="HTTPPhone turns an Android phone into a programmable SMS and voice gateway. Call one HTTP API from your backend, send from your own SIM, and get signed webhooks back. Self-hosted alternative to cloud SMS and voice APIs like Plivo.">
+  <meta name="description" content="HTTPPhone turns an Android phone into a programmable SMS and voice gateway. Call one HTTP API from your backend, send from your own SIM, and get signed webhooks back. Test your integration with the built-in simulator.">
   <meta name="theme-color" content="#ffffff">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <!-- GitHub Pages cannot send security headers, so the policy is declared here. Everything is served from this origin. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
   <!-- Optional for custom domains: https://github.com/OWNER/REPO. On OWNER.github.io it is detected automatically. -->
-  <meta name="repository" content="">
-  <!-- Set android-apk to the published GitHub APK URL, or to latest-release for an asset named HTTPPhone.apk. -->
-  <meta name="android-apk" content="">
+  <meta name="repository" content="https://github.com/mani1028/httpphone">
+  <!-- Use local, a published GitHub APK URL, or latest-release for an asset named HTTPPhone.apk. -->
+  <meta name="android-apk" content="local">
   <!-- Set this to HTTPPhone's public PhonePe Appstore listing URL once published. -->
   <meta name="android-appstore" content="">
   <meta property="og:type" content="website">
@@ -67,6 +67,7 @@
 <symbol id="i-repeat-2" viewBox="0 0 24 24"><path d="m2 9 3-3 3 3"/><path d="M13 18H7a2 2 0 0 1-2-2V6"/><path d="m22 15-3 3-3-3"/><path d="M11 6h6a2 2 0 0 1 2 2v10"/></symbol>
 <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
 <symbol id="i-external-link" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+<symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
   </defs></svg>
 
   <a class="skip" href="#main">Skip to content</a>
@@ -152,7 +153,7 @@
         </div>
         <ol class="steps">
           <li class="step"><h3>Pair your phone</h3><p>In the portal, open Phones → Add phone. Enter the server address and 8-digit code in the Android app, then start the gateway.</p></li>
-          <li class="step"><h3>Create an API key</h3><p>Make a <code>dispatch</code> key for your backend. Copy the secret once and keep it on your server.</p></li>
+          <li class="step"><h3>Create an API key</h3><p>Make a <code>dispatch</code> key for your backend and store it on your server.</p></li>
           <li class="step"><h3>Send from your backend</h3><p><code>POST /v1/messages</code> or <code>/v1/calls</code> with <code>provider: "handset"</code> and an <code>Idempotency-Key</code>.</p></li>
           <li class="step"><h3>Receive signed webhooks</h3><p>Status events and inbound SMS are POSTed to your HTTPS endpoint with an HMAC signature.</p></li>
         </ol>
@@ -184,10 +185,10 @@
           <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-webhook"/></svg></span><h3>Signed webhooks</h3><p>HMAC-SHA256 over a timestamp and the raw body. At-least-once delivery with bounded retries and a delivery ID to deduplicate.</p></article>
           <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-rotate-cw"/></svg></span><h3>Safe retries</h3><p>Every send carries an <code>Idempotency-Key</code>. Repeat it and you get the original job. Change the payload and you get a 409.</p></article>
           <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-user-check"/></svg></span><h3>Consent first</h3><p>Recipients are authorised before live traffic is sent, and marketing opt-outs always override earlier opt-ins.</p></article>
-          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg></span><h3>OTP and campaigns</h3><p>Optional extras that use cloud routes, not the paired phone: one-time codes (MSG91, Indian numbers) and opt-in campaigns of up to 100 recipients. Both can be tried in the simulator.</p></article>
+          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg></span><h3>OTP and campaigns</h3><p>Try one-time codes and opt-in campaigns in the simulator. A paired Android phone can also send a test code through WhatsApp.</p></article>
           <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-layout-dashboard"/></svg></span><h3>Portal and simulator</h3><p>Logs with filters and paging, key management, phone pairing and webhook setup, plus a simulator so you can build without sending real traffic.</p></article>
         </div>
-        <p class="routes"><strong>Optional routes:</strong> the paired phone is the default path. When you need them you can also route through the Android Local Server, MSG91 or Plivo, and always name the provider explicitly in the request.</p>
+        <p class="routes"><strong>Optional routes:</strong> use Android Local Server for SMS or a browser link for real-time voice. Name the route in your request.</p>
       </div>
     </section>
 
@@ -296,7 +297,7 @@ HTTPPHONE_PROVIDER=handset
                 <tbody>
                   <tr><td>Send SMS</td><td><code>POST /v1/messages</code></td></tr>
                   <tr><td>Place call</td><td><code>POST /v1/calls</code></td></tr>
-                  <tr><td>Track a job</td><td><code>GET /v1/activity/{sms|voice}/{id}</code></td></tr>
+                  <tr><td>Track a job</td><td><code>GET /v1/activity/{sms|voice|whatsapp}/{id}</code></td></tr>
                   <tr><td>Cancel a queued job</td><td><code>POST /v1/activity/{channel}/{id}/cancel</code></td></tr>
                   <tr><td>Configure webhook</td><td><code>PUT /v1/webhooks</code></td></tr>
                   <tr><td>Pair a phone</td><td><code>POST /v1/handset/pairing-code</code></td></tr>
@@ -316,17 +317,6 @@ HTTPPHONE_PROVIDER=handset
                   <tr><td><code>marketing</code></td><td>Consent and campaigns</td></tr>
                   <tr><td><code>optout</code></td><td>Marketing opt-out only</td></tr>
                   <tr><td><code>admin</code></td><td>Settings, keys, pairing, webhooks</td></tr>
-                </tbody>
-              </table>
-            </div>
-            <div class="table-wrap">
-              <table class="t">
-                <caption>Coming from Plivo?</caption>
-                <thead><tr><th scope="col">Plivo</th><th scope="col">HTTPPhone</th></tr></thead>
-                <tbody>
-                  <tr><td><code>PLIVO_AUTH_ID</code> + <code>PLIVO_AUTH_TOKEN</code></td><td><code>HTTPPHONE_API_KEY</code></td></tr>
-                  <tr><td>API host</td><td><code>HTTPPHONE_API_BASE_URL</code></td></tr>
-                  <tr><td>Source number or powerpack</td><td>The paired phone. No source setting.</td></tr>
                 </tbody>
               </table>
             </div>
@@ -424,16 +414,27 @@ HTTPPHONE_PROVIDER=handset
         </div>
         <div>
           <p class="eyebrow">Android companion</p>
-          <h2 id="android-title">Your phone is the transport</h2>
-          <p class="section-head-copy">Pair once, keep the foreground service running, and the app sends texts, receives messages and dials calls for your workspace. Leave the screen any time. The gateway keeps running under its status notification.</p>
+          <h2 id="android-title">Send from your Android phone</h2>
+          <p class="section-head-copy">Pair your phone to send and receive SMS and dial calls through its SIM. The gateway can keep working in the background while its Android notification is active.</p>
           <section class="android-downloads" id="android-downloads" aria-labelledby="android-download-title">
-            <h3 id="android-download-title">Download for Android</h3>
-            <div class="cta-row">
-              <a class="btn btn-primary" data-apk-download hidden>Download APK from GitHub</a>
-              <span class="btn btn-ghost" data-apk-pending aria-disabled="true">GitHub APK pending</span>
-              <a class="btn btn-ghost" data-appstore-download href="https://www.phonepeappstore.com/">Browse PhonePe Appstore</a>
+            <div class="download-heading">
+              <img class="download-logo" src="assets/apple-touch-icon.png" width="56" height="56" alt="">
+              <div>
+                <h3 id="android-download-title">HTTPPhone for Android</h3>
+                <p class="download-note">Android 7 or later</p>
+              </div>
             </div>
-            <p class="download-note" data-appstore-pending>The HTTPPhone store listing is pending. <a href="#android-build">Build from source</a>.</p>
+            <div class="download-actions">
+              <a class="btn btn-primary" data-apk-download hidden><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Download APK</a>
+              <a class="btn btn-primary" data-apk-pending href="#android-build"><svg class="i" aria-hidden="true"><use href="#i-code"/></svg>Build from source</a>
+              <a class="btn btn-ghost" data-appstore-download href="https://www.phonepeappstore.com/">
+                <span data-appstore-label>Browse PhonePe Appstore</span><svg class="i" aria-hidden="true"><use href="#i-external-link"/></svg>
+              </a>
+            </div>
+            <div class="download-notes">
+              <p class="download-note" data-apk-note>The public APK has yet to be published.</p>
+              <p class="download-note" data-appstore-pending>The PhonePe Appstore listing is pending.</p>
+            </div>
           </section>
           <ul class="checks">
             <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><p><b>Pair with an 8-digit code.</b> <span>The code expires after 10 minutes and works once. Repeated wrong guesses pause pairing.</span></p></li>
@@ -441,7 +442,7 @@ HTTPPHONE_PROVIDER=handset
             <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><p><b>Inbound SMS.</b> <span>Uploaded to the portal inbox and emitted as signed webhooks.</span></p></li>
             <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><p><b>Outbound calls.</b> <span>Ringing, answered and completed are reported back.</span></p></li>
             <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><p><b>WhatsApp handset testing.</b> <span>Uses the account signed in to WhatsApp on the selected Android phone. Enable HTTPPhone in Accessibility, keep the screen awake and unlocked, and clear any WhatsApp or Android App Lock prompt.</span> <a href="docs/WHATSAPP-PHONE.md" data-doc="docs/WHATSAPP-PHONE.md">Setup and troubleshooting</a>.</p></li>
-            <li><svg class="i" aria-hidden="true"><use href="#i-battery-charging"/></svg><p><b>Survives reboots.</b> <span>Restarts automatically when you left the gateway running.</span></p></li>
+            <li><svg class="i" aria-hidden="true"><use href="#i-battery-charging"/></svg><p><b>Restart after reboot.</b> <span>Check the portal for Online after reboot. If Android blocks the restart, open the app and tap Start gateway.</span></p></li>
             <li><svg class="i" aria-hidden="true"><use href="#i-gauge"/></svg><p><b>SMS safety cap.</b> <span>Pauses briefly to stay under Android's sending limit, then resumes by itself.</span></p></li>
             <li class="no"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg><p><b>SIM call audio or SIP on the phone.</b> <span>A normal Android app cannot read or inject call audio. Use a web call for real-time voice instead.</span></p></li>
           </ul>
@@ -490,7 +491,7 @@ HTTPPHONE_PROVIDER=handset
               <div class="row-item"><span>Operator portal and simulator</span><span class="badge ok">Implemented</span></div>
               <div class="row-item"><span>Login and pairing throttles, audit log, HTTPS enforcement<small>Secrets and message text can be encrypted at rest</small></span><span class="badge ok">Implemented</span></div>
               <div class="row-item"><span>Retention settings and erase-by-number<small>Backup script and TLS proxy included</small></span><span class="badge ok">Implemented</span></div>
-              <div class="row-item"><span>OTP and opt-in campaigns<small>Simulator and cloud routes only, not the paired phone</small></span><span class="badge ok">Implemented</span></div>
+              <div class="row-item"><span>OTP and opt-in campaigns<small>Campaigns use simulation. Test OTPs can also use handset WhatsApp.</small></span><span class="badge ok">Implemented</span></div>
               <div class="row-item"><span>Automated backend tests and secret scan<small>Run them from the README</small></span><span class="badge ok">Included</span></div>
             </div>
           </div>
@@ -528,7 +529,7 @@ HTTPPHONE_PROVIDER=handset
                 <pre><code id="code-run">python3.12 -m venv .venv
 .venv/bin/python -m pip install -r backend/requirements.txt
 npm --prefix frontend ci
-.venv/bin/python scripts/run_local.py   <span class="c"># open http://127.0.0.1:8000 and paste the printed key</span></code></pre>
+.venv/bin/python scripts/run_local.py   <span class="c"># open http://127.0.0.1:8000 and use the setup code</span></code></pre>
               </div>
             </div>
           </div>
@@ -612,8 +613,8 @@ docker compose up --build -d</code></pre>
         </div>
         <div class="faq">
           <details>
-            <summary>Is HTTPPhone a Plivo replacement?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
-            <div class="answer"><p>For SMS and outbound calls over a SIM, yes: one API key and a paired phone replace the account ID, auth token and sender setup. It is not a carrier or a SIP trunk. Calls to a phone number are not bridged to an AI; for real-time voice, a web call connects a browser to a voice agent over HTTPS with no carrier account. Bulk or commercial traffic still needs the sender registration your regulator requires. Cloud routes such as MSG91 and Plivo stay available as options.</p></div>
+            <summary>How are SMS and calls delivered?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+            <div class="answer"><p>A paired Android phone sends SMS and dials through its SIM. For real-time voice with an AI agent, send a browser call link. The built-in simulator lets you test requests and webhooks without sending anything.</p></div>
           </details>
           <details>
             <summary>Do I need a public URL?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>

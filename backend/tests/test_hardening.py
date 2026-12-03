@@ -121,8 +121,8 @@ class LoginThrottleTests(Base):
                 self.assertEqual(response.status_code, 401)
 
     def test_bad_webhook_signatures_are_throttled(self):
-        with self.client(msg91_webhook_secret="s" * 40) as client:
-            codes = [client.post("/v1/msg91/delivery", json={}, headers={"x-connect-msg91-secret": "wrong"}).status_code
+        with self.client(sms_url="http://test-device", sms_user="test", sms_pass="test", android_webhook_secret="s" * 40) as client:
+            codes = [client.post("/v1/android/events", json={}).status_code
                      for _ in range(22)]
             self.assertEqual(codes[0], 403)
             self.assertEqual(codes[-1], 429)
@@ -266,6 +266,25 @@ class EncryptionTests(Base):
             self.assertEqual(pulled["body"], text)
             self.assertEqual(client.get("/v1/inbox/events", headers=suite.A).json()[0]["message"], "Reply STOP 9911")
             self.assertEqual(client.get("/v1/webhooks", headers=suite.A).json()["url"], "https://example.com/hook")
+
+    def test_migrate_plaintext_history_across_multiple_batches(self):
+        store = Store(self.fixture.config)
+        store.initialize()
+        with store.connection(True) as db:
+            for i in range(270):
+                payload = {"provider": "simulator", "recipient": NUMBER, "text": f"fixture {i}", "ttl": 300}
+                store.insert_job(db, "studio", "sms", payload, f"batch-{i}", f"fixture-{i}", time.time())
+        from dataclasses import replace
+        encrypted = Store(replace(self.fixture.config, data_key=Fernet.generate_key().decode()))
+        encrypted.initialize()
+        with encrypted.connection() as db:
+            rows = db.execute("SELECT body FROM jobs ORDER BY rowid").fetchall()
+        self.assertEqual(len(rows), 270)
+        self.assertTrue(all(row["body"].startswith("enc:v1:") for row in rows))
+        self.assertEqual([encrypted.vault.open(row["body"]) for row in rows], [f"fixture {i}" for i in range(270)])
+        encrypted.seal_existing()
+        with encrypted.connection() as db:
+            self.assertEqual(db.execute("SELECT body FROM jobs ORDER BY rowid").fetchall(), rows)
 
     def test_adding_a_key_later_encrypts_existing_rows_and_a_wrong_key_is_refused(self):
         text = "Plain text written before encryption"

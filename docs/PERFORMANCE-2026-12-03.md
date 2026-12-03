@@ -53,3 +53,12 @@ A synthetic incoming SMS reached the gateway inbox with the optimized APK. The m
 - Android activity history now reads the latest status details in the page query. A page of 25 items took **3 SELECT statements instead of 28**, including the auth and count reads. The measured median moved from 0.82 ms to 0.76 ms. Masking, per-device scope, and pagination are unchanged. This change runs on the gateway, so the 0.2.3 APK does not need to be replaced.
 - Added the existing branding assets to the Docker build inputs. They were verified through the local portal; the Docker image itself was not built because the Docker daemon was off.
 - All **212 backend tests** and the portal production build passed. Chrome re-ran the nine simulator examples. The formal Git-based project gate remains blocked in the Desktop folder.
+
+## RAM pass: lean gateway startup
+
+In three fresh, isolated runs on the Mac with encrypted storage enabled and no provider configured, median gateway RSS at readiness went from **127.84 MiB to 61.11 MiB** (about **52% lower**). The median process high-water mark was **127.83 MiB → 61.09 MiB**. These are startup measurements, not the RAM of an already busy server. Repeat with `PYTHONPATH=backend .venv/bin/python benchmarks/startup_memory.py`.
+
+- Remove the startup-only Argon2 calculation by storing an encoded dummy hash used only to keep unknown-account verification comparable. Argon2id password parameters are unchanged (64 MiB per default password operation). Only one password operation runs at a time; overlapping attempts receive a retryable 503 and do not count as wrong credentials.
+- Create the outbound HTTP client only when a live Android Local Server request or webhook needs it, not for handset-only or simulator startup. The server closes the client on shutdown.
+- Encrypt existing plaintext in groups of 128 rows inside the same transaction, rather than loading an entire table into Python. Existing values and keys remain valid.
+- These are gateway changes. They do not reduce Android or browser RAM and do not require a new APK.

@@ -16,6 +16,7 @@ AUDIT_RETENTION_DAYS = 365
 
 # (select unsealed values, update one) for each column that HTTPPHONE_DATA_KEY protects. Adding a protected
 # column means adding a pair here and sealing the value where it is written.
+SEAL_BATCH_ROWS = 128
 SEAL_STATEMENTS = (
     ("SELECT workspace AS k,secret AS v FROM workspace_webhooks WHERE secret!='' AND secret NOT LIKE 'enc:v1:%'",
      "UPDATE workspace_webhooks SET secret=? WHERE workspace=?"),
@@ -161,8 +162,17 @@ class Store:
             return
         with self.connection(True) as db:
             for read, write in SEAL_STATEMENTS:
-                for row in db.execute(read).fetchall():
-                    db.execute(write, (self.vault.seal(row["v"]), row["k"]))
+                # Visit each rowid once; do not load the whole plaintext history into Python.
+                after = None
+                query = read.replace("SELECT ", "SELECT rowid AS position,", 1)
+                while True:
+                    page = query + (" AND rowid>?" if after is not None else "") + " ORDER BY rowid LIMIT ?"
+                    args = (after, SEAL_BATCH_ROWS) if after is not None else (SEAL_BATCH_ROWS,)
+                    rows = db.execute(page, args).fetchall()
+                    if not rows:
+                        break
+                    db.executemany(write, ((self.vault.seal(row["v"]), row["k"]) for row in rows))
+                    after = rows[-1]["position"]
 
     def readable(self, row):
         """A job row as a dict with its message text decrypted."""

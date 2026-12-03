@@ -2,7 +2,7 @@
 
 ## Release verdict
 
-The simulator is ready for a local product demo. A live pilot still needs a physical Android phone and SIM, approved recipients, Plivo credentials, a reachable HTTPS callback endpoint, and the AI4Calling session broker. Validate the browser layout in real desktop and mobile browsers before treating it as device-tested.
+The simulator is ready for a local product demo. A live pilot still needs a physical Android phone and SIM, consenting recipients, and a reachable HTTPS callback endpoint for webhooks. Validate the browser layout in real desktop and mobile browsers before treating it as device-tested.
 
 ## End-user workflow audit
 
@@ -11,7 +11,7 @@ The simulator is ready for a local product demo. A live pilot still needs a phys
 | Sign-in and sign-out | Invalid keys show an error. Read keys can see activity. Administrators can open Settings and API keys. Revoked keys fail authentication. | React DOM with FastAPI, plus backend tests |
 | Overview | SMS and Voice totals for the last 24 hours show live and simulated jobs separately. A paused service remains accessible. | React DOM with FastAPI, plus backend tests |
 | SMS | Unicode SMS passes through the simulator. Filters search across stored activity by recipient, status and provider. A retry after a lost acknowledgment uses the original request key even after navigating away in the same sign-in session. | React DOM with FastAPI, plus queue and mocked Android tests |
-| Voice | Simulation shows its call lifecycle. An operator can request cancellation before ringing or end a call with an active Plivo UUID. Active jobs refresh while the page is visible. | React DOM with FastAPI for simulator, mocked Plivo tests for call controls |
+| Voice | Simulation shows its call lifecycle. The handset route dials over the SIM. Browser calls use a join link and can be ended through the gateway. | Simulator and browser-call tests |
 | Pause and deadlines | Pausing blocks new dispatch while leaving activity and call controls visible. Pausing during AI session setup stops the call before dialing. Expired requests do not delay the next eligible queue item. | React DOM with FastAPI, plus backend tests |
 | Recipient authorization | An administrator can add, list, edit, or remove authorization for SMS or Voice. A different workspace cannot see it. | React DOM with FastAPI, plus backend tests |
 | API keys | Admins can issue and revoke keys. The secret is displayed once and can be selected for manual copy. Read keys cannot dispatch. | React DOM with FastAPI, plus backend tests |
@@ -40,7 +40,7 @@ Mobile release steps
 2. Port the operator flows, test them against the simulator, and add app resume refresh and handling for connection changes.
 3. Test real Android and iOS devices in portrait and landscape with large text, slow networks, and revoked keys.
 4. Test the Android gateway separately over a real carrier, including dual SIM, Unicode SMS, delivery status, airplane mode, reboot and signed inbound events.
-5. Validate Plivo call states and two-way audio with Lakshmi or another AI4Calling agent. Run standalone SIP and PostgreSQL hosting as separate release milestones.
+5. Validate handset call reporting and two-way browser audio separately.
 
 [Expo Web](https://docs.expo.dev/workflow/web/) · [React Native platform-specific code](https://reactnative.dev/docs/platform-specific-code) · [Apple Message UI](https://developer.apple.com/documentation/messageui/mfmessagecomposeviewcontroller) · [SMSGate health checks](https://docs.sms-gate.app/features/health/)
 

@@ -159,9 +159,10 @@ def mount(app, client_address, uses_https, permit):
         throttle.login_check(client_address(request), payload.username)
         try:
             account = accounts.verify_login(store, payload.username, payload.password)
-        except Problem:
-            throttle.login_failed(payload.username)
-            security_log.warning("Failed sign-in for %s from %s", payload.username[:40], client_address(request))
+        except Problem as error:
+            if error.status == 401:
+                throttle.login_failed(payload.username)
+                security_log.warning("Failed sign-in for %s from %s", payload.username[:40], client_address(request))
             raise
         return open_session(request, response, account, "password")
 

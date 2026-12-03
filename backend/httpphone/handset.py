@@ -504,15 +504,26 @@ def activity(store, token, channel, status, recipient, since, limit, offset):
     with store.connection() as db:
         db.execute("BEGIN")  # Same read snapshot for the count, page, and latest events.
         device = auth(store, db, token)
-        sql, args = store._history_filter(
-            device["workspace"], channel, recipient, status, "", since, None, device["id"],
-        )
-        total = db.execute("SELECT count(*)" + sql, args).fetchone()[0]
+        filters = {
+            "workspace": device["workspace"], "device": device["id"], "channel": channel,
+            "recipient": recipient, "status": status, "since": since,
+        }
+        total = db.execute(
+            """SELECT count(*) FROM jobs WHERE workspace=:workspace AND channel=:channel
+               AND provider='handset' AND (target_device=:device OR provider_ref=:device)
+               AND (:recipient='' OR instr(recipient,:recipient)>0)
+               AND (:status='' OR status=:status) AND (:since IS NULL OR created>=:since)""",
+            filters,
+        ).fetchone()[0]
         rows = db.execute(
             """SELECT id,channel,recipient,status,created,updated,
-                      COALESCE((SELECT detail FROM events WHERE job_id=jobs.id ORDER BY id DESC LIMIT 1), '') AS detail"""
-            + sql + " ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",
-            (*args, limit, offset),
+                      COALESCE((SELECT detail FROM events WHERE job_id=jobs.id ORDER BY id DESC LIMIT 1), '') AS detail
+               FROM jobs WHERE workspace=:workspace AND channel=:channel
+               AND provider='handset' AND (target_device=:device OR provider_ref=:device)
+               AND (:recipient='' OR instr(recipient,:recipient)>0)
+               AND (:status='' OR status=:status) AND (:since IS NULL OR created>=:since)
+               ORDER BY created DESC,id DESC LIMIT :limit OFFSET :offset""",
+            {**filters, "limit": limit, "offset": offset},
         ).fetchall()
         items = []
         for row in rows:

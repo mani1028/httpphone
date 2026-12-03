@@ -5,6 +5,7 @@ __pycache__/
 data/
 node_modules/
 frontend/dist/
+frontend/public/downloads/*.apk
 mobile/.gradle-home/
 mobile/android/.gradle/
 mobile/android/.kotlin/

@@ -14,7 +14,9 @@ import secrets
 import sqlite3
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
+from threading import BoundedSemaphore
 
 from argon2 import PasswordHasher
 from argon2 import exceptions as argon_errors
@@ -57,7 +59,27 @@ DEFAULT_WORKSPACE = "main"
 
 # Argon2id with the library's current recommended parameters. Tests swap in a cheap hasher.
 HASHER = PasswordHasher()
-_DUMMY = HASHER.hash("not-a-real-password")
+# Encoded Argon2id dummy with the same parameters as the default hasher. It is not
+# an account credential; keeping it precomputed avoids allocating 64 MiB on import.
+_DUMMY = ("$argon2id$v=19$m=65536,t=3,p=4$WhyFjQ1wfgNvXQsY3lNHVw"
+          "$HOKBk4PMucjyL7WkqWltmWCF7TF9zpbTzK+bzL99K6k")
+_PASSWORD_SLOT = BoundedSemaphore(1)
+
+
+@contextmanager
+def _password_slot():
+    """Fail fast if a memory-intensive password operation is already running."""
+    if not _PASSWORD_SLOT.acquire(blocking=False):
+        raise Problem(503, "Password service is busy. Try again shortly.", {"Retry-After": "1"})
+    try:
+        yield
+    finally:
+        _PASSWORD_SLOT.release()
+
+
+def _hash_password(password):
+    with _password_slot():
+        return HASHER.hash(password)
 
 # Passwords people actually pick. Not a breach corpus: the point is to refuse the obvious ones offline.
 COMMON = frozenset("""
@@ -153,7 +175,7 @@ def create_account(store, workspace, username, password, by=None, one_per_worksp
     check_password(password, username)
     account_id = uuid.uuid4().hex
     now = time.time()
-    password_hash = HASHER.hash(password)
+    password_hash = _hash_password(password)
     try:
         with store.connection(True) as db:
             if one_per_workspace and db.execute("SELECT 1 FROM accounts WHERE workspace=?", (workspace,)).fetchone():
@@ -174,15 +196,20 @@ def verify_login(store, username, password):
     """The account for a correct username and password. Unknown names cost the same time as wrong passwords."""
     with store.connection() as db:
         account = find_account(db, username)
-    try:
-        HASHER.verify(account["password_hash"] if account else _DUMMY, password or "")
-    except (argon_errors.VerifyMismatchError, argon_errors.InvalidHashError, argon_errors.VerificationError):
-        account = None
-    if not account:
-        raise Problem(401, "Wrong username or password")
-    if HASHER.check_needs_rehash(account["password_hash"]):
+    replacement = None
+    with _password_slot():
+        try:
+            HASHER.verify(account["password_hash"] if account else _DUMMY, password or "")
+        except (argon_errors.VerifyMismatchError, argon_errors.InvalidHashError, argon_errors.VerificationError):
+            account = None
+        if not account:
+            raise Problem(401, "Wrong username or password")
+        if HASHER.check_needs_rehash(account["password_hash"]):
+            replacement = HASHER.hash(password)
+    if replacement:
         with store.connection(True) as db:
-            db.execute("UPDATE accounts SET password_hash=? WHERE id=?", (HASHER.hash(password), account["id"]))
+            db.execute("UPDATE accounts SET password_hash=? WHERE id=? AND password_hash=?",
+                       (replacement, account["id"], account["password_hash"]))
     return account
 
 
@@ -193,7 +220,8 @@ def change_password(store, account_id, current, new, keep_session=None, by=None)
     if not account:
         raise Problem(404, "Account not found")
     try:
-        HASHER.verify(account["password_hash"], current or "")
+        with _password_slot():
+            HASHER.verify(account["password_hash"], current or "")
     except (argon_errors.VerifyMismatchError, argon_errors.InvalidHashError, argon_errors.VerificationError):
         raise Problem(403, "Your current password is not correct") from None
     set_password(store, account["id"], account["workspace"], account["username"], new, keep_session, by, "account.password")
@@ -201,7 +229,7 @@ def change_password(store, account_id, current, new, keep_session=None, by=None)
 
 def set_password(store, account_id, workspace, username, new, keep_session=None, by=None, action="account.password"):
     check_password(new, username)
-    password_hash = HASHER.hash(new)
+    password_hash = _hash_password(new)
     with store.connection(True) as db:
         db.execute("UPDATE accounts SET password_hash=?, updated=? WHERE id=?", (password_hash, time.time(), account_id))
         if keep_session:

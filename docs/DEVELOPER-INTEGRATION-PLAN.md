@@ -12,9 +12,9 @@ HTTPPhone is the API your application calls. A simulator, Android handset, or cl
 
 | Need | Available now | Proposed next |
 | --- | --- | --- |
-| SMS | Simulator, paired Android, Android Local Server, MSG91 cloud | Add Plivo SMS only if users need it; not implemented today |
-| Voice | Simulator, paired Android dial, Plivo cloud, browser calls | Keep AI agents and IVR behind routes that can provide them; Android dial is not a voice-media provider |
-| WhatsApp | Simulator and MSG91 cloud; handset UI automation is experimental | Official Meta Cloud API adapter, then another provider only when justified. Not a way around platform requirements |
+| SMS | Simulator, paired Android, Android Local Server | Named routes for developer environments |
+| Voice | Simulator, paired Android dial, browser calls | Keep AI agents and IVR behind routes that can provide them; Android dial is not a voice-media provider |
+| WhatsApp | Simulator and experimental paired handset sending | Official Meta Cloud API adapter, then another provider only when justified. Not a way around platform requirements |
 | New provider or shell app | Call HTTPPhone with curl from Bash; Bash is not a delivery route | Provider adapter with a declared capability set and provider-specific configuration |
 
 Example request from the developer's backend or Bash, with a synthetic destination:
@@ -35,6 +35,3 @@ Use a new idempotency key for a new logical job. See the gateway's `/docs` for `
 2. **Server-side route profiles.** Add per-workspace names such as `sms.transactional`, `voice.outbound` and `whatsapp.otp`. Resolve the route before queuing and pin the chosen provider and sender on the job. Roll out additively; existing explicit `provider` requests remain valid. Admins can inspect supported capabilities and check credentials without sending anything. Store secrets server-side and never expose values via logs or portal reads. Acceptance: the same application request works in dev and staging with different server-side profiles, and missing capabilities fail before dispatch.
 3. **Add adapters when needed.** Keep provider capabilities, sending, callback verification and status mapping behind a narrow adapter contract. Implement direct Meta WhatsApp first; map logical template names to the provider's real names and locales. Validate purpose, sender and template before dispatch. Keep approved test recipients and live production credentials separate. A cloud WhatsApp route does not need an unlocked handset. Acceptance: provider mock tests plus a consented live test on approved test credentials. Do not claim support until both are done.
 4. **Reliability before fallback.** Make jobs auditable by route, provider and event. Verify callback signatures and reject cross-workspace events. Handle replay and out-of-order statuses. Never silently retry through another route after the first provider accepted the job or its outcome is unknown; that can send twice. Start with an explicit manual route switch. Only add automatic fallback for a proven pre-dispatch failure and a route with the same capability, authorization and consent. Test rate limits, expiry, paused channels and duplicate callbacks.
-
-Provider references: [Plivo Voice](https://www.plivo.com/docs/voice/api/overview), [Meta WhatsApp](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview), [MSG91 WhatsApp templates](https://docs.msg91.com/en/whatsapp/template-bulk).
-

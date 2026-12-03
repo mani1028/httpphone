@@ -123,7 +123,7 @@ type Campaign = {
 }
 type Permission = { recipient: string; channel: Channel; allowed: number; evidence: string }
 
-export function CampaignPage({ api, status }: { api: Api; status: Status }) {
+export function CampaignPage({ api }: { api: Api }) {
   const [name, setName] = useState('')
   const [channel, setChannel] = useState<Channel>('sms')
   const [numbers, setNumbers] = useState('')
@@ -186,8 +186,6 @@ export function CampaignPage({ api, status }: { api: Api; status: Status }) {
   }
 
   function changeCampaign(campaign: Campaign, action: 'launch' | 'stop') {
-    if (action === 'launch' && campaign.provider !== 'simulator' &&
-      !window.confirm(`Launch live ${campaign.channel} campaign for ${campaign.recipients.length} recipients?`)) return
     void run(() => api(`/v1/campaigns/${campaign.id}/${action}`, 'POST'),
       action === 'launch' ? 'Campaign queued.' : 'Remaining queued requests stopped.')
   }
@@ -233,7 +231,7 @@ export function CampaignPage({ api, status }: { api: Api; status: Status }) {
         <li key={campaign.id}><span><strong>{campaign.name}</strong> · {label(campaign.channel)} · {label(campaign.provider)}<br />
           <span className="muted">{label(campaign.state)} · {campaign.recipients.length} recipients
             {Object.entries(campaign.totals).map(([name, count]) => ` · ${count} ${label(name).toLowerCase()}`)}</span></span>
-          <div className="row">{campaign.state === 'draft' && <button disabled={busy} onClick={() => changeCampaign(campaign, 'launch')}>Launch</button>}
+          <div className="row">{campaign.state === 'draft' && campaign.provider === 'simulator' && <button disabled={busy} onClick={() => changeCampaign(campaign, 'launch')}>Launch</button>}
             <button className="secondary" onClick={() => void details(campaign)}>View recipients</button>
             {campaign.state !== 'stopped' && <button className="secondary" disabled={busy} onClick={() => changeCampaign(campaign, 'stop')}>Stop</button>}</div>
         </li>)}</ul>

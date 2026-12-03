@@ -22,7 +22,7 @@ Point the DNS record of `HTTPPHONE_DOMAIN` at the server and open ports 80 and 4
 
 Use another proxy (nginx, a cloud load balancer) if you prefer. Requirements: terminate TLS 1.2+, **overwrite** (not append to) `X-Forwarded-For` and `X-Forwarded-Proto`, and set `HTTPPHONE_TRUST_PROXY` to the number of proxies in front of the gateway. If the gateway is reachable without a proxy, leave `HTTPPHONE_TRUST_PROXY=0`, otherwise a caller could forge their address.
 
-Set `HTTPPHONE_PUBLIC_URL` to the same `https://` address when using Plivo callbacks. The Android app must use the `https://` address too.
+Set `HTTPPHONE_PUBLIC_URL` to the same `https://` address for public browser-call links and SMS invitations. The Android app must use the `https://` address too.
 
 ## 2. Signing in to the portal
 
@@ -115,7 +115,7 @@ It removes the number's messages and calls (with their events and OTP challenges
 
 * **Failed logins:** from the 10th rejected key within 5 minutes, an address gets `429` with `Retry-After` instead of `401`. A valid key is never refused, so a stranger cannot lock out your own backend.
 * **Pairing:** codes are 8 digits and live 10 minutes. After 5 failed attempts from one address, or 12 from all addresses, **every** attempt (even with the right code) is refused with `429` for up to 10 minutes. Guessing a code is therefore a 1-in-10,000,000 chance per attempt, with a budget of a dozen attempts per window.
-* **Webhook signatures** (MSG91, Android gateway, Plivo): 20 bad signatures in 5 minutes from one address returns `429`.
+* **Webhook signatures** (Android Local Server): 20 bad signatures in 5 minutes from one address returns `429`.
 * **Sending:** the per-workspace rate limit (see `DEVELOPER.md`).
 
 These counters live in memory, so a restart clears them. That is acceptable for one process; a multi-process deployment would need a shared store.

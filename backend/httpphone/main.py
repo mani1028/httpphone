@@ -5,7 +5,6 @@ import logging
 import re
 import time
 from contextlib import asynccontextmanager
-from json import loads
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -279,20 +278,20 @@ def create_app(settings=None, transport=None):
             if not settings_.require_https:
                 security_log.warning("HTTPPHONE_REQUIRE_HTTPS is not set: run behind a TLS proxy and enable it in production")
             wake = app.state.wake = {channel: asyncio.Event() for channel in ("sms", "voice", "whatsapp")}
-            async with httpx.AsyncClient(transport=transport, timeout=6, trust_env=False) as client:
-                providers = app.state.providers = Providers(store, client)
-                providers.web_calls = app.state.web_calls
-                tasks = [asyncio.create_task(providers.drain(channel, event), name=channel)
-                         for channel, event in wake.items()]
-                tasks.append(asyncio.create_task(providers.maintenance(), name="maintenance"))
-                tasks.append(asyncio.create_task(providers.webhook_worker(), name="webhooks"))
-                app.state.tasks = tasks
-                try:
-                    yield
-                finally:
-                    for task in tasks:
-                        task.cancel()
-                    await asyncio.gather(*tasks, return_exceptions=True)
+            providers = app.state.providers = Providers(store, transport=transport)
+            providers.web_calls = app.state.web_calls
+            tasks = [asyncio.create_task(providers.drain(channel, event), name=channel)
+                     for channel, event in wake.items()]
+            tasks.append(asyncio.create_task(providers.maintenance(), name="maintenance"))
+            tasks.append(asyncio.create_task(providers.webhook_worker(), name="webhooks"))
+            app.state.tasks = tasks
+            try:
+                yield
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                await providers.close()
 
     app = FastAPI(title="HTTPPhone", version="0.2.0", lifespan=lifespan)
     app.state.throttle = Throttle()
@@ -873,7 +872,34 @@ def create_app(settings=None, transport=None):
             return {"status": "ended"}
         raise Problem(409, "Call cannot be ended in its current state")
 
-    dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    root = Path(__file__).resolve().parents[2]
+    dist = root / "frontend" / "dist"
+    release_apk = dist / "downloads" / "HTTPPhone.apk"
+    test_apk = root / "mobile/android/app/build/outputs/apk/debug/app-debug.apk"
+
+    @app.get("/v1/android/downloads")
+    def android_downloads(request: Request):
+        config = request.app.state.store.settings
+        return {
+            "apk": "/downloads/HTTPPhone.apk" if release_apk.is_file() else None,
+            "test_apk": "/downloads/HTTPPhone-debug.apk" if config.android_test_apk and test_apk.is_file() else None,
+            "store": config.android_store_url or None,
+        }
+
+    @app.get("/downloads/HTTPPhone.apk", include_in_schema=False)
+    def android_apk():
+        if not release_apk.is_file():
+            raise Problem(404, "A release APK has not been published")
+        return FileResponse(release_apk, filename="HTTPPhone.apk", media_type="application/vnd.android.package-archive",
+                            headers={"Cache-Control": "no-cache"})
+
+    @app.get("/downloads/HTTPPhone-debug.apk", include_in_schema=False)
+    def android_debug_apk(request: Request):
+        if not request.app.state.store.settings.android_test_apk or not test_apk.is_file():
+            raise Problem(404, "A test APK is not available")
+        return FileResponse(test_apk, filename="HTTPPhone-debug.apk", media_type="application/vnd.android.package-archive",
+                            headers={"Cache-Control": "no-store"})
+
     if (dist / "index.html").is_file():
         app.mount("/assets", StaticFiles(directory=dist / "assets"), name="portal-assets")
 

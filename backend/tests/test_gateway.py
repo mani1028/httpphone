@@ -1,5 +1,4 @@
 import asyncio
-import base64
 import hmac
 import json
 import sqlite3
@@ -9,8 +8,6 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
-from threading import Event
-from urllib.parse import urlencode
 
 import httpx
 from fastapi.testclient import TestClient
@@ -31,8 +28,8 @@ def settings(db, **overrides):
     base = Settings(
         db=db, bootstrap={"studio": ADMIN, "other": OTHER}, live_workspace="studio",
         cloud_workspaces=frozenset(["studio"]),
-        sms_url="", sms_user="", sms_pass="", plivo_id="", plivo_token="", plivo_from="", public_url="",
-        agent_url="", agent_token="", agent_media_host="", webhook_url="", webhook_secret="", max_per_minute=50,
+        sms_url="", sms_user="", sms_pass="", public_url="",
+        webhook_url="", webhook_secret="", max_per_minute=50,
     )
     return replace(base, **overrides)
 
@@ -64,6 +61,25 @@ class GatewayTests(unittest.TestCase):
     def allow(self, client, channel):
         result = client.put("/v1/consent", json={"recipient": PHONE, "channel": channel, "evidence": "test"}, headers=A)
         self.assertEqual(result.status_code, 204)
+
+    def test_outbound_client_is_lazy_and_closed_on_shutdown(self):
+        calls = []
+        def mock(request):
+            calls.append(request.url.path)
+            return httpx.Response(200, json={"status": "pass"})
+
+        with self.client(mock, sms_url="http://android.test", sms_user="test", sms_pass="test") as client:
+            providers = client.app.state.providers
+            self.assertIsNone(providers._client)
+            response = self.queue(client, "/v1/messages", SMS, "lazy-sim")
+            self.wait(client, "sms", response.json()["id"], "delivered")
+            self.assertIsNone(providers._client)
+            self.assertEqual(client.get("/v1/integrations/android/health", headers=A).status_code, 200)
+            outbound = providers._client
+            self.assertIsNotNone(outbound)
+            self.assertFalse(outbound.is_closed)
+            self.assertEqual(calls, ["/health"])
+        self.assertTrue(outbound.is_closed)
 
     def test_simulation_and_idempotency(self):
         with self.client() as client:
@@ -206,63 +222,6 @@ class GatewayTests(unittest.TestCase):
             self.assertEqual(client.post("/v1/android/events", content=body, headers=headers).status_code, 204)
             self.assertEqual(len(client.get("/v1/inbox/events", headers=A).json()), 1)
             self.assertEqual(client.get("/v1/inbox/events", headers=B).json(), [])
-
-    def test_plivo_agent_and_signed_callbacks(self):
-        requests = []
-
-        def mock(request):
-            requests.append((request.method, request.url.host, json.loads(request.content) if request.content else {}))
-            if request.url.host == "agent.test":
-                return httpx.Response(200, json={"media_url": "wss://media.test/session?a=x&b=4"})
-            if request.method == "DELETE":
-                return httpx.Response(204)
-            return httpx.Response(201, json={"request_uuid": "provider-ref"})
-
-        config = {"plivo_id": "PLIVOID", "plivo_from": PHONE, "plivo_token": "plivo-api-token",
-                  "public_url": "https://connect.test", "agent_url": "https://agent.test/session",
-                  "agent_token": "agent-secret", "agent_media_host": "media.test"}
-        with self.client(mock, **config) as client:
-            self.allow(client, "voice")
-            called = self.queue(client, "/v1/calls", {"recipient": PHONE, "provider": "plivo", "agent": "lakshmi"}, "call")
-            job = called.json()["id"]
-            self.wait(client, "voice", job, "provider_accepted")
-
-            def callback(event, signed=True, **payload):
-                query = urlencode({"CallUUID": "call-uuid-123", **payload})
-                path = f"/v1/plivo/{job}/{event}?{query}"
-                nonce = "test-nonce"
-                url = config["public_url"] + path
-                expected = hmac.digest(config["plivo_token"].encode(), f"GET{url}{nonce}".encode(), "sha256")
-                headers = {"X-Plivo-Signature-V3-Nonce": nonce,
-                           "X-Plivo-Signature-V3": base64.b64encode(expected).decode() if signed else "bad"}
-                return client.get(path, headers=headers)
-
-            self.assertEqual(callback("answer", signed=False).status_code, 403)
-            self.assertEqual(callback("ring").status_code, 204)
-            answer = callback("answer")
-            self.assertIn('bidirectional="true"', answer.text)
-            self.assertIn("wss://media.test/session?a=x&amp;b=4", answer.text)
-            self.assertEqual(client.post(f"/v1/calls/{job}/end", headers=A).status_code, 202)
-            self.assertEqual(callback("hangup", CallStatus="completed").status_code, 204)
-            self.wait(client, "voice", job, "completed")
-            self.assertIn("<Hangup", callback("answer").text)
-        self.assertEqual([request[1] for request in requests], ["agent.test", "api.plivo.com", "api.plivo.com"])
-        self.assertEqual(requests[0][2]["agent_id"], "lakshmi")
-
-    def test_empty_agent_media_host_never_dials(self):
-        requests = []
-
-        def mock(request):
-            requests.append(request.url.host)
-            return httpx.Response(200, json={"media_url": "wss://unapproved.test/media"})
-
-        with self.client(mock, plivo_id="ID", plivo_from=PHONE, plivo_token="token",
-                         public_url="https://connect.test", agent_url="https://agent.test/session",
-                         agent_token="agent-secret", agent_media_host="approved.test") as client:
-            self.allow(client, "voice")
-            response = self.queue(client, "/v1/calls", {"recipient": PHONE, "provider": "plivo", "agent": "lakshmi"}, "call")
-            self.wait(client, "voice", response.json()["id"], "failed")
-        self.assertEqual(requests, ["agent.test"])
 
     def test_worker_restart_marks_dispatching_unknown(self):
         store = Store(self.config)
@@ -487,50 +446,6 @@ class GatewayTests(unittest.TestCase):
         current = store.submit("studio", "sms", {**SMS, "provider": "simulator", "ttl": 60}, "current")["id"]
         self.assertEqual(store.claim("sms")["id"], current)
         self.assertEqual(store.get(expired)["status"], "expired")
-
-    def test_pause_during_agent_session_prevents_dial(self):
-        entered, release = Event(), Event()
-        outbound = []
-
-        async def mock(request):
-            outbound.append(request.url.host)
-            if request.url.host == "agents.test":
-                entered.set()
-                await asyncio.to_thread(release.wait, 2)
-                return httpx.Response(200, json={"media_url": "wss://media.test/session"})
-            return httpx.Response(201, json={"request_uuid": "reference"})
-
-        with self.client(mock, plivo_id="ID", plivo_from=PHONE, plivo_token="token",
-                         public_url="https://connect.test", agent_url="https://agents.test/session",
-                         agent_token="secret", agent_media_host="media.test") as client:
-            self.allow(client, "voice")
-            response = self.queue(client, "/v1/calls", {"recipient": PHONE, "agent": "lakshmi", "provider": "plivo"}, "pause")
-            try:
-                self.assertTrue(entered.wait(2))
-                client.put("/v1/settings", headers=A, json={"voice": False, "sms": True})
-            finally:
-                release.set()
-            timeline = self.wait(client, "voice", response.json()["id"], "cancelled")
-            self.assertFalse(timeline["can_end"])
-        self.assertEqual(outbound, ["agents.test"])
-
-    def test_plivo_request_can_be_cancelled_before_ringing(self):
-        paths = []
-
-        def mock(request):
-            paths.append(request.url.path)
-            if request.method == "DELETE":
-                return httpx.Response(204)
-            return httpx.Response(201, json={"request_uuid": "pending-request"})
-
-        with self.client(mock, plivo_id="ID", plivo_from=PHONE, plivo_token="token",
-                         public_url="https://connect.test") as client:
-            self.allow(client, "voice")
-            job = self.queue(client, "/v1/calls", {"recipient": PHONE, "provider": "plivo"}, "end").json()["id"]
-            self.assertTrue(self.wait(client, "voice", job, "provider_accepted")["can_end"])
-            self.assertEqual(client.post(f"/v1/calls/{job}/end", headers=B).status_code, 404)
-            self.assertEqual(client.post(f"/v1/calls/{job}/end", headers=A).status_code, 202)
-        self.assertEqual(paths, ["/v1/Account/ID/Call/", "/v1/Account/ID/Request/pending-request/"])
 
     def test_android_health_reports_upstream_status_and_is_isolated(self):
         responses = iter([httpx.Response(503, json={"status": "fail", "private": "filtered"}), httpx.Response(401)])

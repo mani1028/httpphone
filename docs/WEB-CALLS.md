@@ -1,8 +1,8 @@
 # Web calls: real-time two-way voice over HTTPS
 
-A **web call** lets a developer test a real-time voice conversation with an AI (or a simple echo agent) using only this gateway and a browser. There is no Plivo account, SIP trunk or SIM involved. Audio moves over HTTPS/WSS between the caller's browser and a voice agent running in the gateway.
+A **web call** lets a developer test a real-time voice conversation with an AI (or a simple echo agent) using only this gateway and a browser. You need the gateway and a browser. Audio moves over HTTPS/WSS between the caller's browser and a voice agent running in the gateway.
 
-> It is **not** a phone call. The other person talks through a browser tab, not a phone number. A call to a real phone number still needs a carrier route (Plivo, a SIP trunk), because a stock Android app cannot read or inject SIM call audio.
+> It is **not** a phone call. The other person talks through a browser tab, not a phone number. A call to a real phone number still needs a carrier route (such as the paired handset for dialing), because a stock Android app cannot read or inject SIM call audio.
 
 ## Try it in two minutes
 
@@ -73,7 +73,7 @@ Run uvicorn with a small WebSocket frame limit, as the Dockerfile and `scripts/r
 
 ## Known limits
 
-* A web call is a browser, not a phone. SIP and PSTN need Plivo or a trunk.
+* Web calls use a browser link. Use the paired handset route to dial a phone number.
 * If you send the link with `invite`, the text of that SMS contains the link and is visible to anyone who can read that SMS job (including a `read` key). Treat the link as a one-time secret and keep the TTL short.
 * `invite` needs the recipient's SMS consent. A test call without `invite` does not.
 * Sessions live in one process. A restart ends calls in progress; the gateway marks them `failed` within about 35 seconds.

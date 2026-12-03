@@ -1,6 +1,6 @@
 # HTTPPhone
 
-**Open-source Plivo alternative: your Android SIM + web API + signed webhooks.**
+**HTTPPhone is an open-source, self-hosted gateway for SMS, voice calls, and WhatsApp, with Android phone support, signed webhooks, and a built-in simulator.**
 
 Install the companion app, configure the portal, and point your website at the HTTP API. Outbound SMS and dialed calls leave through the SIM on the phone. Status events POST back to your webhook so automation stays on your site — continuous, like httpSMS with voice included.
 
@@ -15,7 +15,7 @@ Install the companion app, configure the portal, and point your website at the H
 3. **Android companion** — foreground gateway keeps polling, sends SMS or dials, reports status.
 4. **Webhook** — signed job events update your application without polling.
 
-Optional cloud routes (MSG91, Plivo, Local Server Android) stay available under **More → Integrations**. The default product path is the paired handset.
+Pair a handset for SIM delivery, use the simulator for testing, or configure an existing Android Local Server for SMS. WhatsApp via the paired app is experimental.
 
 ## Run locally
 

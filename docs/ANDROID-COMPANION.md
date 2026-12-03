@@ -52,3 +52,10 @@ $ANDROID_HOME/build-tools/*/apksigner verify --print-certs app/build/outputs/apk
 The same values can come from `HTTPPHONE_KEYSTORE_FILE`, `HTTPPHONE_KEYSTORE_PASSWORD`, `HTTPPHONE_KEYSTORE_ALIAS` and `HTTPPHONE_KEYSTORE_KEYPASSWORD` (for CI). `keystore.properties`, `*.jks` and `*.keystore` are git-ignored. A release build without them fails with instructions instead of falling back to the debug key.
 
 Back up the keystore and its passwords somewhere safe and separate: Android only accepts an update signed with the same key, so losing it means every phone must uninstall and pair again. Raise `versionCode` in `mobile/android/app/build.gradle` for each release.
+
+## Direct downloads
+
+- **Local testing.** Start the gateway with `scripts/run_local.py`. If `mobile/android/app/build/outputs/apk/debug/app-debug.apk` exists, **Phones → Add phone** offers **Download test APK**. This option is enabled only by the local launcher by default.
+- **Self-hosted portal.** From the project root, copy the verified release-signed APK to `frontend/public/downloads/HTTPPhone.apk`, then rebuild the frontend or Docker image. The portal serves the file directly from `/downloads/HTTPPhone.apk`.
+- **Public landing page.** Include `frontend/public/downloads/HTTPPhone.apk` in the deployed static files, or attach the signed file as `HTTPPhone.apk` to a public GitHub release and set the `android-apk` metadata in `index.html` to `latest-release`.
+- **PhonePe Appstore.** Submit the signed Android build to [PhonePe’s Developer Console](https://developer.phonepeappstore.com/). After approval, set `HTTPPHONE_ANDROID_STORE_URL` on the gateway and `android-appstore` in `index.html` to the public HTTPPhone listing URL.

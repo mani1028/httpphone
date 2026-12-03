@@ -133,13 +133,13 @@ class PhoneWhatsAppTests(unittest.TestCase):
             self.assertEqual(self.whatsapp(client, "too-long", text="x" * 1001).status_code, 422)
             self.assertEqual(self.whatsapp(client, "max-length", text="x" * 1000).status_code, 202)
 
-    def test_cloud_whatsapp_still_requires_an_indian_number(self):
+    def test_removed_cloud_whatsapp_provider_is_rejected(self):
         with self.fixture.client() as client:
             self.fixture.allow(client, "whatsapp")
             response = self.fixture.queue(client, "/v1/whatsapp/messages", {
                 "recipient": suite.PHONE, "text": "hi", "provider": "msg91_whatsapp",
             }, "cloud-us")
-            self.assertEqual(response.status_code, 409)  # provider is not configured in the test fixture
+            self.assertEqual(response.status_code, 422)
 
     def test_phone_whatsapp_otp_is_sent_once_and_verifies(self):
         with self.fixture.client() as client:

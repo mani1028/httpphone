@@ -20,11 +20,26 @@ ANDROID_STATES = {
 
 
 class Providers:
-    def __init__(self, store, client: httpx.AsyncClient):
+    def __init__(self, store, client: httpx.AsyncClient | None = None, *,
+                 transport: httpx.AsyncBaseTransport | None = None):
         self.store = store
         self.settings = store.settings
-        self.client = client
+        self._client = client
+        self._owns_client = client is None
+        self._transport = transport
         self.web_calls = None  # set by the application: the registry of live browser calls
+
+    @property
+    def client(self):
+        # Only Android Local Server and webhook sends require an outbound HTTP client.
+        # This is accessed on the gateway event loop and construction does not yield.
+        if self._client is None:
+            self._client = httpx.AsyncClient(transport=self._transport, timeout=6, trust_env=False)
+        return self._client
+
+    async def close(self):
+        if self._owns_client and self._client is not None:
+            await self._client.aclose()
 
     def available(self, workspace, provider):
         if provider == "web":

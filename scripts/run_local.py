@@ -60,6 +60,9 @@ def local_environment(directory):
     key = read_or_create_key(directory)
     env["HTTPPHONE_ADMIN_KEYS"] = json.dumps({"local": key})
     env["HTTPPHONE_DATA_KEY"] = read_or_create_data_key(directory)
+    env["HTTPPHONE_ANDROID_TEST_APK"] = "1"
+    if store_url := os.environ.get("HTTPPHONE_ANDROID_STORE_URL"):
+        env["HTTPPHONE_ANDROID_STORE_URL"] = store_url
     return env, key
 
 

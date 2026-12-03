@@ -78,6 +78,8 @@ class Settings:
     voice_model: str = "gpt-realtime-2.1"
     voice_voice: str = "marin"
     voice_instructions: str = ""  # what the assistant agent is told; empty uses a short polite default
+    android_store_url: str = ""  # approved public listing on PhonePe Appstore
+    android_test_apk: bool = False
 
     @classmethod
     def load(cls):
@@ -131,6 +133,8 @@ class Settings:
             get("HTTPPHONE_VOICE_MODEL", "gpt-realtime-2.1"),
             get("HTTPPHONE_VOICE_VOICE", "marin"),
             get("HTTPPHONE_VOICE_INSTRUCTIONS", "").strip(),
+            address(get("HTTPPHONE_ANDROID_STORE_URL", ""), {"https"}),
+            get("HTTPPHONE_ANDROID_TEST_APK", "") == "1",
         )
         if settings.data_key:
             from .vault import Vault
@@ -145,6 +149,10 @@ class Settings:
             raise ValueError("HTTPPHONE_VOICE_MODEL and HTTPPHONE_VOICE_VOICE contain unsupported characters")
         if settings.android_webhook_secret and len(settings.android_webhook_secret) < 32:
             raise ValueError("Android webhook secret must contain at least 32 characters")
+        if settings.android_store_url:
+            listing = urlsplit(settings.android_store_url)
+            if listing.netloc not in {"phonepeappstore.com", "www.phonepeappstore.com", "indusappstore.com", "www.indusappstore.com"} or not listing.path.strip("/"):
+                raise ValueError("HTTPPHONE_ANDROID_STORE_URL must be a public PhonePe Appstore listing")
         Path(settings.db).parent.mkdir(parents=True, exist_ok=True)
         return settings
 

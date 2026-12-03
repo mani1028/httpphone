@@ -1,13 +1,13 @@
 # HTTPPhone developer contract
 
-HTTPPhone replaces a hosted SMS/voice CPaaS (e.g. Plivo) with **your SIM + HTTP API + webhooks**.
+HTTPPhone connects **your SIM, HTTP API, and signed webhooks**.
 
 Your website is the control plane. The portal pairs phones and manages keys. The Android companion is the continuous transport.
 
 ## Product rules
 
 1. Everything important is reachable through `/v1/*` with a scoped Bearer key.
-2. Prefer `provider: "handset"` once a phone is paired. Simulator is for local tests; MSG91/Plivo are optional.
+2. Prefer `provider: "handset"` once a phone is paired. Use the simulator for local tests.
 3. Configure webhooks in the portal (`PUT /v1/webhooks`) or via `HTTPPHONE_WEBHOOK_*` for the live workspace.
 4. Keep keys and webhook secrets on your server — never in browsers or mobile clients.
 
@@ -48,8 +48,7 @@ Cookie-authenticated `POST`/`PUT`/`DELETE` requests must send `X-CSRF-Token` (fr
 | Goal | Call |
 | --- | --- |
 | Send SMS | `POST /v1/messages` with `"channel": "sms"` (default) |
-| Send WhatsApp (service template) | Same `POST /v1/messages` with `"channel": "whatsapp"`, `"provider": "msg91_whatsapp"` |
-| Send WhatsApp from the paired phone (testing, free) | Same endpoint with `"provider": "handset"`. See [WHATSAPP-PHONE.md](WHATSAPP-PHONE.md) |
+| Send WhatsApp from the paired phone (testing, free) | `POST /v1/messages` with `"channel": "whatsapp"` and `"provider": "handset"`. See [WHATSAPP-PHONE.md](WHATSAPP-PHONE.md) |
 | Place call | `POST /v1/calls` |
 | Real-time voice test, no carrier (browser) | `POST /v1/calls` with `"provider": "web"`, see [WEB-CALLS.md](WEB-CALLS.md) |
 | Track job | `GET /v1/activity/{sms\|voice\|whatsapp}/{id}` (same shape for every channel) |
@@ -69,12 +68,12 @@ Interactive OpenAPI: `/docs`.
 
 Use a scoped **`otp`** key on your server only. Bind `challenge_id`, `recipient`, and `purpose` to your login session before calling verify.
 
-1. `POST /v1/otp` with `{"recipient":"+91…","purpose":"login","provider":"msg91"}` or `"msg91_whatsapp"` (or `"handset_whatsapp"` to send the code from the paired phone, testing only), plus `Idempotency-Key`.
+1. `POST /v1/otp` with `provider: "simulator"` to test verification, or `"handset_whatsapp"` to send the code from a paired phone in a controlled test, plus `Idempotency-Key`.
 2. Poll `GET /v1/otp/{id}` or wait for a signed job webhook until delivery is `sent` or `delivered`.
 3. `POST /v1/otp/{id}/verify` with `{"code":"123456"}`.
 4. Issue your session only when the body has `"verified": true`, matching `recipient` and `purpose`, and `mode: "live"` for production.
 
-Record **`PUT /v1/consent`** with `channel: whatsapp` or `sms` before service messages. Promotions need **`PUT /v1/marketing-consent`** per channel (`sms`, `voice`, or `whatsapp`).
+Record **`PUT /v1/consent`** with `channel: whatsapp` or `sms` before service messages. Simulated campaigns need **`PUT /v1/marketing-consent`** per channel (`sms`, `voice`, or `whatsapp`).
 
 ### Phone-side outcome reporting
 

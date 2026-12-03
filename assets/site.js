@@ -122,14 +122,23 @@
     }
   }
   const apkSource = $('meta[name="android-apk"]')?.content.trim()
-  const apk = apkSource === 'latest-release' && repository
-    ? `${repository}/releases/latest/download/HTTPPhone.apk`
-    : configuredUrl('android-apk', ['github.com', 'raw.githubusercontent.com'])
+  // Only enable direct GitHub download when a concrete APK asset URL is configured.
+  // Never guess a latest-download URL: the repository may not have a published release.
+  const configuredApk = configuredUrl('android-apk', ['github.com'])
+  const apk = repository && configuredApk &&
+    configuredApk.href.startsWith(`${repository}/releases/download/`) &&
+    configuredApk.pathname.endsWith('.apk') && !configuredApk.search && !configuredApk.hash
+    ? configuredApk.href : null
   const apkLink = $('[data-apk-download]')
   if (apkLink) {
     const showApk = (url) => {
       apkLink.href = url
-      apkLink.hidden = false
+      const label = $('[data-apk-label]', apkLink)
+      const fallback = $('[data-apk-fallback]')
+      const ready = $('[data-apk-ready]')
+      if (label) label.textContent = 'Download APK'
+      if (fallback) fallback.hidden = true
+      if (ready) ready.hidden = false
     }
     if (apk) showApk(apk)
     else if (apkSource === 'local' && location.protocol !== 'file:') {

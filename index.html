@@ -11,8 +11,8 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
   <!-- Optional for custom domains: https://github.com/OWNER/REPO. On OWNER.github.io it is detected automatically. -->
   <meta name="repository" content="https://github.com/mani1028/httpphone">
-  <!-- Use local, a published GitHub APK URL, or latest-release for an asset named HTTPPhone.apk. -->
-  <meta name="android-apk" content="latest-release">
+  <!-- Leave empty until a signed APK is published. Then set the exact verified GitHub release asset URL. -->
+  <meta name="android-apk" content="">
   <!-- Set this to HTTPPhone's public PhonePe Appstore listing URL once published. -->
   <meta name="android-appstore" content="">
   <meta property="og:type" content="website">
@@ -425,14 +425,15 @@ HTTPPHONE_PROVIDER=handset
               </div>
             </div>
             <div class="download-actions">
-              <a class="btn btn-primary" data-apk-download href="https://github.com/mani1028/httpphone/releases"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Download APK</a>
+              <a class="btn btn-primary" data-apk-download href="https://github.com/mani1028/httpphone/releases"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg><span data-apk-label>View GitHub releases</span></a>
               <a class="btn btn-ghost" href="#quickstart">Open portal</a>
               <a class="btn btn-ghost" data-appstore-download hidden>
                 Get it on PhonePe Appstore<svg class="i" aria-hidden="true"><use href="#i-external-link"/></svg>
               </a>
             </div>
             <div class="download-notes">
-              <p class="download-note">Open the downloaded APK to install HTTPPhone. If Android asks, allow installs from your browser.</p>
+              <p class="download-note" data-apk-fallback>For a private Wi-Fi test, open your self-hosted HTTPPhone portal. In <strong>Phones → Add phone</strong>, choose <strong>Download test APK</strong> when enabled. The test APK is not a public release.</p>
+              <p class="download-note" data-apk-ready hidden>Open the downloaded APK to install HTTPPhone. If Android asks, allow installs from your browser.</p>
               <p class="download-note"><a href="privacy.html">App privacy policy</a></p>
             </div>
           </section>

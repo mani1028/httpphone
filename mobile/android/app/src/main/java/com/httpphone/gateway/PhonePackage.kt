@@ -63,6 +63,7 @@ class PhoneModule(private val context: ReactApplicationContext) : ReactContextBa
         data.putString("workspace", prefs.getString("workspace", ""))
         data.putString("server", prefs.getString("server", "") ?: "")
         data.putBoolean("emulator", PhoneSettings.isEmulator())
+        data.putBoolean("lanHttpAllowed", BuildConfig.DEBUG)
         data.putString("suggestedServer", PhoneSettings.suggestedServer())
         data.putDouble("startedAt", PhoneService.startedAtWall.toDouble())
         data.putDouble("lastSyncAt", PhoneService.lastSyncAt.toDouble())
@@ -767,7 +768,11 @@ object PhoneSettings {
             )
         }
         require(uri.scheme == "https" || (BuildConfig.DEBUG && uri.scheme == "http" && privateHost.matches(host))) {
-            "Use an HTTPS server address."
+            if (uri.scheme == "http" && privateHost.matches(host) && !BuildConfig.DEBUG) {
+                "This APK requires HTTPS. For the Mac’s Wi-Fi HTTP address, use Download Wi-Fi test APK in the portal."
+            } else {
+                "Use an HTTPS server address. The Wi-Fi test APK allows HTTP only on private networks."
+            }
         }
         return uri.toASCIIString()
     }

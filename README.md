@@ -6,6 +6,8 @@ Install the companion app, configure the portal, and point your website at the H
 
 **Real-time voice test, no carrier:** a [web call](docs/WEB-CALLS.md) connects a browser to a voice agent over HTTPS.
 
+**No local Linux required for web voice:** Open **Voice → Create web call** to speak from any phone browser over HTTPS. This does not dial a number. See [VPS voice options](docs/VPS-VOICE.md) if a real SIM or phone number is required.
+
 **AI on a real SIM call (pilot):** Use [SIM + AI over Bluetooth](docs/BLUETOOTH-VOICE.md), a nearby Linux bridge and a published AI4Calling agent. Developers keep the same HTTPPhone key and signed webhooks. The APK alone cannot relay Android cellular call audio. The published agent controls the call duration (10 minutes by default). The simulator remains the free default; live SIM and AI charges may apply.
 
 [Developer contract](docs/DEVELOPER.md) · [Deploy and secure](docs/DEPLOYMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Physical phone](docs/PHYSICAL-PHONE.md) · [QA](docs/QA-AND-MOBILE.md)

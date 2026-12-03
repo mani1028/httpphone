@@ -10,7 +10,7 @@ A **web call** lets a developer test a real-time voice conversation with an AI (
 python scripts/run_local.py        # then open http://127.0.0.1:8000
 ```
 
-1. Voice → **Place call** → Route **Web call** → enter any test number → **Place call**.
+1. Voice → **Create web call** → enter a test number (not dialed) → **Create link**.
 2. In the call detail, press **Open call page** (or **Copy link** and open it on another device).
 3. Press **Join call**, allow the microphone and speak. The default `echo` agent greets you, then repeats each thing you say.
 
@@ -73,7 +73,7 @@ Run uvicorn with a small WebSocket frame limit, as the Dockerfile and `scripts/r
 
 ## Known limits
 
-* Web calls use a browser link. Use the paired handset route to dial a phone number.
+* Web calls use a browser link. Use the paired handset route for an ordinary call without AI, or see [VPS voice options](VPS-VOICE.md) for real calls with AI.
 * If you send the link with `invite`, the text of that SMS contains the link and is visible to anyone who can read that SMS job (including a `read` key). Treat the link as a one-time secret and keep the TTL short.
 * `invite` needs the recipient's SMS consent. A test call without `invite` does not.
 * Sessions live in one process. A restart ends calls in progress; the gateway marks them `failed` within about 35 seconds.

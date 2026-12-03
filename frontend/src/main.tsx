@@ -456,6 +456,8 @@ function PhonePairing({ api, status, phones, reconnectPhone, onClose, onConnecte
   const [now, setNow] = useState(Date.now)
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
   const [server, setServer] = useState(loopback ? '' : window.location.origin)
+  const lanSetup = window.location.protocol === 'http:'
+
   const [copied, setCopied] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -531,13 +533,20 @@ function PhonePairing({ api, status, phones, reconnectPhone, onClose, onConnecte
       </button>
     </div>
     {error && <Notice error>{error}</Notice>}
-    {!connected && downloads && <div className="row" aria-label="Android app downloads">
-      {downloads.apk && <a className="button-link" href={downloads.apk} download>Download APK</a>}
-      {downloads.test_apk && <a className="button-link" href={downloads.test_apk} download>Download test APK</a>}
-      <a href={downloads.store ?? 'https://www.phonepeappstore.com/'} target="_blank" rel="noopener noreferrer">
-        {downloads.store ? 'Get it on PhonePe Appstore' : 'Browse PhonePe Appstore'}
-      </a>
-    </div>}
+    {!connected && !pairing && <section className="pair-install" aria-label="Android app setup">
+      <div className="pair-install-copy">
+        <strong>{lanSetup ? 'Test on the same Wi-Fi' : 'Install HTTPPhone for Android'}</strong>
+        <p className="muted">{lanSetup
+          ? 'Use the Wi-Fi test APK with this HTTP address. The public APK requires HTTPS.'
+          : 'Use the signed APK with your secure gateway address.'}</p>
+      </div>
+      {downloads && <div className="row">
+        {lanSetup && downloads.test_apk && <a className="button-link" href={downloads.test_apk} download>Download Wi-Fi test APK</a>}
+        {!lanSetup && downloads.apk && <a className="button-link" href={downloads.apk} download>Download HTTPS APK</a>}
+        {!lanSetup && downloads.store && <a href={downloads.store} target="_blank" rel="noopener noreferrer">PhonePe Appstore</a>}
+        {lanSetup && !downloads.test_apk && <p className="muted">The Wi-Fi test APK is not available on this gateway. Use an HTTPS gateway or enable local test downloads on the Mac.</p>}
+      </div>}
+    </section>}
     {connected ? <div className="pair-confirmation" role="status">
       <div className="row"><strong>{connected.name}</strong><State value={connected.online ? 'online' : 'paired'} /></div>
       <p className="muted">{connected.online
@@ -550,11 +559,11 @@ function PhonePairing({ api, status, phones, reconnectPhone, onClose, onConnecte
         : <p className="muted">Open <strong>{GATEWAY_APP_NAME}</strong> on the Android phone you want to connect.</p>}
       {pairing && <Notice>The code expired. Create a new code to continue.</Notice>}
       {!reconnectPhone && <>
-        <label>Phone name <span className="muted">(optional)</span>
+        <label><span>Phone name <span className="muted">(optional)</span></span>
           <input maxLength={70} value={name} onChange={event => setName(event.target.value)} placeholder="Office SIM" />
         </label>
-        <details>
-          <summary>Phone channels</summary>
+        <details className="pair-channels">
+          <summary>Phone channels <span className="muted">{Object.values(channels).filter(Boolean).length} enabled</span></summary>
           <div className="row">
             <button type="button" className="secondary" disabled={busy || !status.services.sms}
               onClick={() => setChannels({ sms: true, voice: false, whatsapp: false })}>SMS only</button>
@@ -587,6 +596,7 @@ function PhonePairing({ api, status, phones, reconnectPhone, onClose, onConnecte
           {copied === 'server' ? 'Copied' : 'Copy address'}
         </button>
       </div>
+      {lanSetup && !loopback && <p className="muted pair-address-help">This HTTP address works only with the Wi-Fi test APK. Keep the phone and Mac on the same Wi-Fi.</p>}
       {loopback && <p className="muted pair-address-help">For a real phone on the same Wi-Fi, use the address printed by <code>run_local.py --lan</code> and the Android debug build.
         {' '}<button type="button" className="text-button" onClick={() => { setServer('http://10.0.2.2:8000'); setCopied('') }}>Use emulator address</button>
       </p>}
@@ -1528,6 +1538,16 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
     setError('')
     setShowCompose(true)
   }
+  const canOpenWebCall = canCompose && webReady && !phoneOnly && !status.key_device
+  function openWebCall() {
+    setMode('live')
+    setRoute('web')
+    setWebAgent('')
+    setInvite(false)
+    setRecordConsent(false)
+    setError('')
+    setShowCompose(true)
+  }
   function closeTimeline() {
     selectedJob.current = undefined
     selection.current++
@@ -1559,14 +1579,16 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
       <div className="channel-action-copy">
         <span className="action-icon"><Icon as={pageIcon(isSms ? 'SMS' : isVoice ? 'Voice' : 'WhatsApp')} size={23} /></span>
         <div>
-          <h2>{lockedDevice ? `Using ${phoneName(lockedDevice)}` : isSms ? 'Text messages' : isVoice ? 'Phone calls' : 'WhatsApp messages'}</h2>
+          <h2>{lockedDevice ? `Using ${phoneName(lockedDevice)}` : isSms ? 'Text messages' : isVoice ? 'Voice' : 'WhatsApp messages'}</h2>
           <p>{!status.services[channel] ? 'Sending is paused in Settings.' : lockedDevice
             ? 'This activity and new requests are tied to this phone.'
+            : canOpenWebCall ? 'Talk through a browser link, or dial a phone number using a configured route.'
             : canCompose ? 'Choose a recipient and where to send from.' : 'Review activity and delivery details.'}</p>
         </div>
       </div>
       <div className="row">
         {lockedDevice && <button type="button" className="text-button" onClick={onViewAll}>View all activity</button>}
+        {canOpenWebCall && <button type="button" className="secondary" onClick={openWebCall}>Create web call</button>}
         {canCompose && <button type="button" onClick={openCompose}><Icon as={icons.send} size={16} />{sendLabel}</button>}
       </div>
     </section>
@@ -1775,7 +1797,7 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
         loading={readingInbox} onOffset={setInboxOffset} onPageSize={changePageSize} />}
     </section>}
 
-    {showCompose && canCompose && <PortalDialog title={isWhatsApp ? 'New WhatsApp message' : isSms ? 'New SMS' : 'New call'}
+    {showCompose && canCompose && <PortalDialog title={isWhatsApp ? 'New WhatsApp message' : isSms ? 'New SMS' : effectiveProvider === 'web' ? 'New web call' : 'New call'}
       onClose={() => { if (!busy) setShowCompose(false) }} busy={busy}>
         {error && <Notice error>{error}</Notice>}
         <form onSubmit={submit}>
@@ -1812,7 +1834,7 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
               : 'This phone is paired but hasn’t checked in yet. Open HTTPPhone on Android and tap Start gateway. The job waits until the phone connects or the deadline passes.')}
           </p>}
           {isWhatsApp && effectiveProvider === 'handset' && mode === 'live' && <WhatsAppPhoneRequirements />}
-          <label>Recipient<input type="tel" placeholder="+12025550123" pattern={phonePattern} required
+          <label>{effectiveProvider === 'web' && !(invite && webInviteReady) ? 'Test or recipient number (not dialed)' : 'Recipient'}<input type="tel" placeholder="+12025550123" pattern={phonePattern} required
             value={recipient} onChange={event => setRecipient(event.target.value)} autoFocus /></label>
           {isMessage && <label>Message
             <textarea maxLength={isWhatsApp && effectiveProvider === 'handset' ? 1000 : 1200}
@@ -1824,7 +1846,7 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
               onChange={event => setRecordConsent(event.target.checked)} />I have permission and want to save it for this recipient.</label>
           </details>}
           {isVoice && mode === 'live' && effectiveProvider === 'web' && <>
-            <p className="muted">Real-time two-way voice in a browser over HTTPS. No phone carrier is involved: you get a one-time link to open and talk.</p>
+            <p className="muted">Open the one-time link on an Android phone or computer over HTTPS, allow the microphone, and talk. This is an internet voice session; no phone number rings.</p>
             {status.web_agents.length > 1 && <label>Voice agent<select value={webAgent} onChange={event => setWebAgent(event.target.value)}>
               <option value="">Default ({status.web_agents.includes('assistant') ? 'assistant' : 'echo'})</option>
               {status.web_agents.map(name => <option key={name} value={name}>{label(name)}</option>)}
@@ -1837,7 +1859,7 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
           {isVoice && mode === 'live' && effectiveProvider === 'bluetooth' &&
             <p className="muted">The paired Bluetooth phone dials from its SIM. Your assigned AI4Calling agent speaks on the call. Use only an approved test number.</p>}
           {isVoice && mode === 'live' && effectiveProvider === 'handset' &&
-            <p className="muted">The paired phone dials the recipient and reports status.</p>}
+            <p className="muted">The paired phone dials using its SIM. It reports call status but does not send AI speech or relay the conversation.</p>}
           <details>
             <summary>Sending options</summary>
             {isSms && mode === 'live' && ['android', 'handset'].includes(effectiveProvider) && <label>SIM slot<select value={sim}
@@ -1848,7 +1870,7 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
               value={Number.isFinite(ttl) ? ttl : ''} onChange={event => setTtl(event.target.valueAsNumber)} /></label>
           </details>
           <button type="submit" disabled={busy || (isMessage && !body.trim()) || liveBlocked}>
-            <Icon as={icons.send} size={16} />{busy ? 'Submitting…' : mode === 'test' ? 'Run test' : sendLabel}
+            <Icon as={icons.send} size={16} />{busy ? 'Submitting…' : mode === 'test' ? 'Run test' : effectiveProvider === 'web' ? 'Create link' : sendLabel}
           </button>
         </form>
     </PortalDialog>}

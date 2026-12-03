@@ -19,7 +19,7 @@ const gateway = NativeModules.PhoneGateway
 
 const emptyPhone = {
   paired: false, running: false, autostart: false, workspace: '', state: 'Gateway stopped',
-  emulator: false, suggestedServer: '', server: '', startedAt: 0, lastSyncAt: 0, jobsHandled: 0,
+  emulator: false, lanHttpAllowed: false, suggestedServer: '', server: '', startedAt: 0, lastSyncAt: 0, jobsHandled: 0,
   charging: false, online: true, batteryUnrestricted: true, deviceName: '',
   deviceLabel: 'Android 01', networkLabel: '—', selectedSim: 1, simNumber: '', simLabel: 'Primary SIM',
   simReady: false, sims: [], todayTotal: 0, todayAnswered: 0, todayUnanswered: 0, todayTalkMinutes: 0,
@@ -216,14 +216,15 @@ function PairPanel({ phone, server, code, notice, busy, setServer, setCode, onPa
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType="url"
-        placeholder={phone.emulator ? 'http://10.0.2.2:8000' : 'https://gateway.example.com'}
+        placeholder={phone.lanHttpAllowed ? (phone.emulator ? 'http://10.0.2.2:8000' : 'http://192.168.1.10:8000') : 'https://gateway.example.com'}
         placeholderTextColor="#9ca3af"
         style={styles.input}
       />
       <Text style={styles.hint}>
-        {phone.emulator
-          ? 'Emulator tip: use http://10.0.2.2:8000 to reach your Mac.'
-          : 'Use the HTTPS address shown in the portal. For local debug builds, use the Mac’s Wi-Fi address.'}
+        {phone.lanHttpAllowed
+          ? (phone.emulator ? 'Wi-Fi test build. Use http://10.0.2.2:8000 to reach your Mac from this emulator.'
+            : 'Wi-Fi test build. Use the private HTTP address shown in the portal and stay on the same Wi-Fi.')
+          : 'This build requires HTTPS. For a private HTTP Wi-Fi test, install the Wi-Fi test APK from your portal.'}
       </Text>
       <Text style={styles.fieldLabel}>Pairing code</Text>
       <TextInput

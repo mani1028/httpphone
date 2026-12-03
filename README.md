@@ -6,6 +6,8 @@ Install the companion app, configure the portal, and point your website at the H
 
 **Real-time voice test, no carrier:** a [web call](docs/WEB-CALLS.md) connects a browser to a voice agent over HTTPS.
 
+**AI on a real SIM call (pilot):** Use [SIM + AI over Bluetooth](docs/BLUETOOTH-VOICE.md), a nearby Linux bridge and a published AI4Calling agent. Developers keep the same HTTPPhone key and signed webhooks. The APK alone cannot relay Android cellular call audio. The published agent controls the call duration (10 minutes by default). The simulator remains the free default; live SIM and AI charges may apply.
+
 [Developer contract](docs/DEVELOPER.md) · [Deploy and secure](docs/DEPLOYMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Physical phone](docs/PHYSICAL-PHONE.md) · [QA](docs/QA-AND-MOBILE.md)
 
 ## Core loop
@@ -14,6 +16,8 @@ Install the companion app, configure the portal, and point your website at the H
 2. **Your website** — `POST /v1/messages` or `POST /v1/calls` with `provider: "handset"`.
 3. **Android companion** — foreground gateway keeps polling, sends SMS or dials, reports status.
 4. **Webhook** — signed job events update your application without polling.
+5. **Optional AI voice route** — for the Linux Bluetooth bridge, use `provider: "bluetooth"`. Use Android **Settings → Call connection** for pairing and network shortcuts, and configure the agent and test number once on the server.
+
 
 Pair a handset for SIM delivery, use the simulator for testing, or configure an existing Android Local Server for SMS. WhatsApp via the paired app is experimental.
 
@@ -46,6 +50,7 @@ Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/). Your terminal shows the *
 1. Install and open the HTTPPhone Android companion. The phone must be able to reach your gateway. For local testing with a physical phone on the same trusted Wi-Fi, start the local launcher with `--lan YOUR_MAC_LAN_IP` and use the printed website address. The phone's `127.0.0.1` points to the phone itself.
 2. In the portal, choose **Add phone** on Home or open **Phones → Add phone**. Name the phone, select its channels under **Phone channels**, and choose **Create pairing code**.
 3. In the Android app, enter the gateway address and the 8-digit pairing code. Choose the services you want this phone to handle, or use portal settings. Complete the permission checklist and tap **Start gateway**.
+   Choose **SMS only** or **Calls only** to show and run only the service you need. Workspace defaults can be changed in portal Settings.
 4. Wait for the phone to show **Online** in the portal. To add another phone, open **Phones → Add phone** and generate a new code. Select a phone to view its activity or change its settings.
 
 ### 3. Send a test and connect your application

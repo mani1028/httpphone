@@ -2,6 +2,8 @@
 
 HTTPPhone connects **your SIM, HTTP API, and signed webhooks**.
 
+For a call where an AI agent speaks through your Android SIM, see [Bluetooth SIM + AI setup](BLUETOOTH-VOICE.md).
+
 Your website is the control plane. The portal pairs phones and manages keys. The Android companion is the continuous transport.
 
 ## Product rules

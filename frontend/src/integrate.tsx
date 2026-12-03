@@ -169,11 +169,25 @@ export function DeveloperPage({ status, paired, openKeys, openRoutes, openWebhoo
       <dl className="integrate-routes">
         <div><dt>Android handset <span>{paired ? 'Paired here' : 'Setup required'}</span></dt>
           <dd><code>handset</code> · SIM SMS and dial-out calls. Pair an Android phone first.</dd></div>
+        {status.providers.bluetooth && <div><dt>SIM + AI (Bluetooth)</dt>
+          <dd><code>bluetooth</code> · Place a real call with the configured phone and AI4Calling agent.</dd></div>}
         {status.providers.web && <div><dt>Browser call</dt>
           <dd><code>web</code> · Create a voice call link without a phone carrier.</dd></div>}
         {status.providers.android && <div><dt>Android Local Server</dt>
           <dd><code>android</code> · Send SMS through the configured Android Local Server.</dd></div>}
       </dl>
+      {status.providers.bluetooth && <details className="sample-more">
+        <summary>Call an approved number from your SIM</summary>
+        <p className="muted">Set `HTTPPHONE_TEST_NUMBER` to your approved test number. Use a new request ID for each new call.</p>
+        <CopyBlock title="Bluetooth SIM call request" code={[
+          'curl -sS --fail-with-body "$HTTPPHONE_API_BASE_URL/v1/calls"',
+          '  -H "Authorization: Bearer $HTTPPHONE_API_KEY"',
+          '  -H "Idempotency-Key: $HTTPPHONE_REQUEST_ID"',
+          '  -H "Content-Type: application/json"',
+          String.raw`  --data "{\"provider\":\"bluetooth\",\"recipient\":\"$HTTPPHONE_TEST_NUMBER\"}"`,
+        ].join(' ')} />
+        {isAdmin && <button type="button" className="secondary" onClick={openWebhooks}>Configure signed webhooks</button>}
+      </details>}
       <p className="muted">Self-hosting is free. Your SIM plan applies to handset SMS and calls.</p>
       <div className="row">
         {isAdmin && <button type="button" className="secondary" onClick={openRoutes}>View live integrations</button>}

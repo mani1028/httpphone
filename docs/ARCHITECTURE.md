@@ -1,5 +1,7 @@
 # HTTPPhone architecture and release plan
 
+The optional [Bluetooth SIM + AI pilot](BLUETOOTH-VOICE.md) keeps its dialer and media on a nearby Linux host: HTTPPhone owns the job and signed events; Asterisk owns the Android HFP connection; AI4Calling handles the speech. The Android APK does not route AI audio.
+
 ## Product
 
 HTTPPhone provides one developer API and one React portal for SMS, voice, and experimental handset WhatsApp. A paired Android device sends and receives SIM SMS, dials calls, and reports status. The simulator tests request and webhook flows. Browser voice calls use the gateway's WebSocket connection and a separate voice agent.

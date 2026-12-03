@@ -31,6 +31,8 @@ bearer = HTTPBearer(auto_error=False)
 
 # Phone ids are random uuid4 hex strings (32 characters).
 PHONE_ID_PATTERN = r"^[0-9a-f]{32}$"
+VOICE_WAIT_MAX_MS = 12_000
+VOICE_WAITERS_MAX = 64
 
 class Input(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -51,7 +53,7 @@ class Call(Input):
     recipient: Phone
     agent: str = Field(default="", max_length=100, pattern=r"^[a-zA-Z0-9._-]*$")
     text: str = Field(default="", max_length=600)
-    provider: Literal["simulator", "handset", "web"] = "simulator"
+    provider: Literal["simulator", "handset", "web", "bluetooth"] = "simulator"
     sim_slot: int | None = Field(default=None, ge=1, le=2)
     ttl: int = Field(default=60, ge=30, le=300)
     device: str | None = Field(default=None, pattern=PHONE_ID_PATTERN)  # provider handset: call from this phone only
@@ -125,6 +127,7 @@ class PhonePair(Input):
 
 class PhonePull(Input):
     channels: list[Literal["sms", "voice", "whatsapp"]] | None = Field(default=None, max_length=3)
+    wait_ms: int = Field(default=0, ge=0, le=VOICE_WAIT_MAX_MS)
 
 
 class PairingCode(Input):
@@ -257,6 +260,17 @@ def permit(required):
 
 
 def create_app(settings=None, transport=None):
+    # All app-side waiting is bounded and stays on the event loop, never on a SQLite connection.
+    waiting_calls: dict[tuple[str, str], asyncio.Event] = {}
+    voice_revision = 0
+
+    def wake_phones(workspace: str):
+        nonlocal voice_revision
+        voice_revision += 1
+        for route, event in waiting_calls.items():
+            if route[0] == workspace:
+                event.set()
+
     @asynccontextmanager
     async def lifespan(app):
         settings_ = settings or Settings.load()
@@ -280,14 +294,28 @@ def create_app(settings=None, transport=None):
             wake = app.state.wake = {channel: asyncio.Event() for channel in ("sms", "voice", "whatsapp")}
             providers = app.state.providers = Providers(store, transport=transport)
             providers.web_calls = app.state.web_calls
+            loop = asyncio.get_running_loop()
+
+            def wake_webhooks():
+                if not loop.is_closed():
+                    try:
+                        loop.call_soon_threadsafe(providers.webhook_wake.set)
+                    except RuntimeError:
+                        if not loop.is_closed():
+                            raise
+
+            store.webhook_committed = wake_webhooks
             tasks = [asyncio.create_task(providers.drain(channel, event), name=channel)
                      for channel, event in wake.items()]
             tasks.append(asyncio.create_task(providers.maintenance(), name="maintenance"))
             tasks.append(asyncio.create_task(providers.webhook_worker(), name="webhooks"))
+            if providers.available(settings_.live_workspace, "bluetooth"):
+                tasks.append(asyncio.create_task(providers.bluetooth_worker(), name="bluetooth-status"))
             app.state.tasks = tasks
             try:
                 yield
             finally:
+                store.webhook_committed = None
                 for task in tasks:
                     task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
@@ -369,8 +397,9 @@ def create_app(settings=None, transport=None):
             "workspace": workspace, "scope": scope,
             "key_device": getattr(request.state, "key_device", "") or "",
             "services": store.preferences(workspace),
-            "providers": {provider: providers.available(workspace, provider)
-                          for provider in ("android", "handset", "web", "simulator")},
+            "providers": {**{provider: providers.available(workspace, provider)
+                             for provider in ("android", "handset", "web", "simulator")},
+                          **({"bluetooth": True} if providers.available(workspace, "bluetooth") else {})},
             "web_agents": list(request.app.state.web_calls.agents),
             "capabilities": {
                 "web_invite": bool(store.settings.public_url) and handset.status(store, workspace)["paired"],
@@ -396,10 +425,14 @@ def create_app(settings=None, transport=None):
         return {"window_seconds": 86400, "activity": request.app.state.store.metrics(workspace)}
 
     @app.put("/v1/settings")
-    def preferences(request: Request, payload: Preferences, workspace=Depends(permit("admin"))):
+    async def preferences(request: Request, payload: Preferences, workspace=Depends(permit("admin"))):
         limit = payload.limit_per_minute if "limit_per_minute" in payload.model_fields_set else KEEP
-        return request.app.state.store.set_preferences(
-            workspace, payload.sms, payload.voice, payload.whatsapp, limit, actor(request))
+        result = await asyncio.to_thread(
+            request.app.state.store.set_preferences,
+            workspace, payload.sms, payload.voice, payload.whatsapp, limit, actor(request),
+        )
+        wake_phones(workspace)
+        return result
 
     @app.get("/v1/webhooks")
     def get_webhook(request: Request, workspace=Depends(permit("admin"))):
@@ -500,9 +533,13 @@ def create_app(settings=None, transport=None):
         if channel == "voice" and payload.agent and payload.text:
             raise Problem(422, "Choose a spoken message or an AI agent")
         if payload.provider == "handset" and channel == "voice" and payload.agent:
-            raise Problem(422, "Handset dial does not support AI agents")
+            raise Problem(422, "Android handset dialing cannot stream SIM call audio to an AI agent. Use a browser call or the Bluetooth AI route.")
         if getattr(payload, "invite", False) and payload.provider != "web":
             raise Problem(422, "Invitations apply to web calls only")
+        if payload.provider == "bluetooth" and getattr(request.state, "key_device", ""):
+            raise Problem(403, "Bluetooth AI calls require a workspace dispatch key, not a phone-bound key")
+        if payload.provider == "bluetooth" and (payload.text or payload.agent or payload.sim_slot):
+            raise Problem(422, "Bluetooth calls use the assigned AI4Calling agent and the phone’s configured SIM")
         if payload.provider == "web":
             registry = request.app.state.web_calls.agents
             if payload.text:
@@ -524,6 +561,8 @@ def create_app(settings=None, transport=None):
                 raise Problem(409, "This channel is not enabled for that phone")
         job = await asyncio.to_thread(request.app.state.store.submit, workspace, channel, payload.model_dump(), idem)
         request.app.state.wake[channel].set()
+        if channel == "voice" and payload.provider == "handset":
+            wake_phones(workspace)
         return job
 
     Idempotency = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128,
@@ -691,11 +730,15 @@ def create_app(settings=None, transport=None):
         handset.cancel_pair(request.app.state.store, workspace, device_id, actor(request))
 
     @app.put("/v1/handset/{device_id}/channels")
-    def handset_channels(request: Request, device_id: str, payload: DeviceChannels, workspace=Depends(permit("admin"))):
+    async def handset_channels(request: Request, device_id: str, payload: DeviceChannels, workspace=Depends(permit("admin"))):
         if not (payload.sms or payload.voice or payload.whatsapp):
             raise Problem(422, "Enable at least one channel on this phone")
-        return handset.set_device_channels(
-            request.app.state.store, workspace, device_id, payload.sms, payload.voice, payload.whatsapp, actor(request))
+        result = await asyncio.to_thread(
+            handset.set_device_channels, request.app.state.store, workspace, device_id,
+            payload.sms, payload.voice, payload.whatsapp, actor(request),
+        )
+        wake_phones(workspace)
+        return result
 
     @app.delete("/v1/handset", status_code=204)
     def handset_unlink(request: Request, workspace=Depends(permit("admin"))):
@@ -722,9 +765,35 @@ def create_app(settings=None, transport=None):
         return credentials.credentials
 
     @app.post("/v1/handset/pull")
-    def handset_pull(request: Request, payload: PhonePull | None = None, token=Depends(phone_token)):
+    async def handset_pull(request: Request, payload: PhonePull | None = None, token=Depends(phone_token)):
         store = request.app.state.store
-        return handset.pull(store, token, payload.channels if payload else None)
+        channels = payload.channels if payload else None
+        wait_ms = payload.wait_ms if payload and channels == ["voice"] else 0
+        revision = voice_revision
+        result = await asyncio.to_thread(handset.pull, store, token, channels, include_route=bool(wait_ms))
+        route = result.pop("_route", None)
+        waited_ms = 0
+        if (route and not result["job"] and result["enabled_channels"] == ["voice"]
+                and route not in waiting_calls and len(waiting_calls) < VOICE_WAITERS_MAX):
+            waiting_calls[route] = wake = asyncio.Event()
+            started = time.monotonic()
+            try:
+                # Register before rechecking so a commit during the first read cannot lose its wake.
+                # Unrelated workspace changes only cause this extra read, not a premature return.
+                if revision != voice_revision:
+                    waited_ms = int((time.monotonic() - started) * 1000)
+                    result = await asyncio.to_thread(handset.pull, store, token, channels)
+                if not result["job"] and result["enabled_channels"] == ["voice"]:
+                    try:
+                        await asyncio.wait_for(wake.wait(), timeout=max(0, wait_ms / 1000 - (time.monotonic() - started)))
+                    except TimeoutError:
+                        pass
+                    # Subtract only server time before the final claim from Android's elapsed budget.
+                    waited_ms = int((time.monotonic() - started) * 1000)
+                    result = await asyncio.to_thread(handset.pull, store, token, channels)
+            finally:
+                waiting_calls.pop(route, None)
+        return {**result, "voice_wait_max_ms": VOICE_WAIT_MAX_MS, "voice_waited_ms": waited_ms}
 
     @app.post("/v1/handset/unpair", status_code=204)
     def handset_unpair_self(request: Request, token=Depends(phone_token)):
@@ -828,7 +897,7 @@ def create_app(settings=None, transport=None):
                 offset: int = Query(0, ge=0, le=10000),
                 recipient: str = Query("", max_length=16, pattern=r"^[+0-9]*$"),
                 status: str = Query("", max_length=24),
-                provider: Literal["", "live", "simulator", "android", "plivo", "msg91", "msg91_whatsapp", "handset", "web"] = "",
+                provider: Literal["", "live", "simulator", "android", "plivo", "msg91", "msg91_whatsapp", "handset", "web", "bluetooth"] = "",
                 device: str | None = Query(None, pattern=PHONE_ID_PATTERN),
                 since: float | None = Query(None, ge=0, le=4102444800, allow_inf_nan=False),
                 until: float | None = Query(None, ge=0, le=4102444800, allow_inf_nan=False),

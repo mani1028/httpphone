@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "stage": "change",
-  "outcome": "CONFIGURED_CHECKS_PASSED",
-  "timestamp": "2026-12-03T08:30:10.823123+00:00",
+  "outcome": "BLOCKED",
+  "timestamp": "2026-12-03T12:01:36.964481+00:00",
   "source": {
-    "sha256": "2eb175b33c6634e68fa6acde7178fbb81a43fabc93df13ade855997741ba5ee6",
-    "commit": "da5eed1d354557cd5c4f44b7fb0043ea68a0602a",
+    "sha256": "2cb579ee823bd33bd8e4a9e2e0305cdbf2b9b00b1ddb297561bf85ee012e9545",
+    "commit": "e7ac6d560829a429ff6a06aa285d92930b3c6f1f",
     "scope": "git tracked and non-ignored untracked files; ignored runtime inputs are outside scope"
   },
   "manifest_sha256": "42c0f5e5176795892bf3f4a37c4b6c4ac2f0af1b5c7e57efbc966570ecbe93b6",
@@ -15,56 +15,56 @@
       "category": "lint",
       "status": "PASS",
       "exit_code": 0,
-      "duration_seconds": 0.683
+      "duration_seconds": 0.288
     },
     {
       "id": "static_analysis",
       "category": "static_analysis",
       "status": "PASS",
       "exit_code": 0,
-      "duration_seconds": 0.056
+      "duration_seconds": 0.024
     },
     {
       "id": "tests",
       "category": "tests",
-      "status": "PASS",
-      "exit_code": 0,
-      "duration_seconds": 28.739
+      "status": "FAIL",
+      "exit_code": 1,
+      "duration_seconds": 28.351
     },
     {
       "id": "secret_scan",
       "category": "secret_scan",
       "status": "PASS",
       "exit_code": 0,
-      "duration_seconds": 18.495
+      "duration_seconds": 8.639
     },
     {
       "id": "dependency_scan",
       "category": "dependency_scan",
       "status": "PASS",
       "exit_code": 0,
-      "duration_seconds": 36.376
+      "duration_seconds": 3.403
     },
     {
       "id": "security_scan",
       "category": "security_scan",
       "status": "PASS",
       "exit_code": 0,
-      "duration_seconds": 0.574
+      "duration_seconds": 0.252
     },
     {
       "id": "build",
       "category": "build",
       "status": "PASS",
       "exit_code": 0,
-      "duration_seconds": 1.041
+      "duration_seconds": 0.428
     },
     {
       "id": "authorization",
       "category": "authorization",
       "status": "PASS",
       "exit_code": 0,
-      "duration_seconds": 7.203
+      "duration_seconds": 2.453
     },
     {
       "id": "database",
@@ -77,7 +77,7 @@
       "category": "workflow",
       "status": "PASS",
       "exit_code": 0,
-      "duration_seconds": 2.151
+      "duration_seconds": 0.706
     },
     {
       "id": "accessibility",
@@ -89,7 +89,9 @@
   "review": {
     "status": "NOT_REQUIRED_FOR_CHANGE_STAGE"
   },
-  "blockers": [],
+  "blockers": [
+    "One or more configured checks failed, timed out, or could not execute."
+  ],
   "limitations": [
     "No zero-vulnerability guarantee; test/scanner quality is not verified.",
     "Ignored runtime inputs/provider state are not fingerprinted.",

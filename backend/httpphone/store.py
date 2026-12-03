@@ -12,6 +12,7 @@ from .vault import Vault
 
 KEY_PREFIX = "hp_"
 AUDIT_RETENTION_DAYS = 365
+WEBHOOK_RETRY_BASE_SECONDS = 5
 
 
 # (select unsealed values, update one) for each column that HTTPPHONE_DATA_KEY protects. Adding a protected
@@ -127,12 +128,17 @@ class Problem(Exception):
         super().__init__(detail)
 
 
+class GatewayConnection(sqlite3.Connection):
+    webhook_ready = False
+
+
 class Store:
     busy_timeout_seconds = 5
 
     def __init__(self, settings: Settings):
         self.settings = settings
         self.vault = Vault(settings.data_key)
+        self.webhook_committed = None
 
     @staticmethod
     def mask(number):
@@ -182,7 +188,7 @@ class Store:
 
     @contextmanager
     def connection(self, write=False):
-        db = sqlite3.connect(self.settings.db, timeout=self.busy_timeout_seconds)
+        db = sqlite3.connect(self.settings.db, timeout=self.busy_timeout_seconds, factory=GatewayConnection)
         db.row_factory = sqlite3.Row
         try:
             db.execute("PRAGMA foreign_keys=ON")
@@ -203,6 +209,9 @@ class Store:
             raise
         finally:
             db.close()
+        notify = self.webhook_committed
+        if write and db.webhook_ready and notify is not None:
+            notify()
 
     def initialize(self):
         with self.connection() as db:
@@ -619,6 +628,7 @@ class Store:
         device = self._job_webhook_device(job) if job else ""
         if job and job["provider"] != "simulator" and self._webhook_target(db, job["workspace"], device):
             db.execute("INSERT INTO deliveries(event_id,due) VALUES (?,?)", (event.lastrowid, now))
+            db.webhook_ready = True
 
     def _transition(self, db, job_id, status, detail, provider_ref="", call_uuid=""):
         row = db.execute("SELECT status,call_uuid FROM jobs WHERE id=?", (job_id,)).fetchone()
@@ -888,6 +898,7 @@ class Store:
             "INSERT INTO webhook_outbox(workspace,body,due,status) VALUES (?,?,?,'pending')",
             (workspace, self.vault.seal(body), created),
         )
+        db.webhook_ready = True
 
     def receive_handset_inbound(self, db, workspace, device_id, event_id, sender, message, received_at):
         """Store a handset event in the caller's authenticated write transaction."""
@@ -968,6 +979,19 @@ class Store:
     def sweep_web_calls(self, live_ids, grace_seconds=30):
         """Close web calls nobody joined in time, and calls whose session died with a previous process."""
         now = time.time()
+        abandoned = now - grace_seconds
+        with self.connection() as db:
+            due = db.execute(
+                """SELECT 1 FROM jobs WHERE provider='web' AND status='ringing' AND expires<=? LIMIT 1""",
+                (now,),
+            ).fetchone()
+            if not due:
+                candidates = db.execute(
+                    """SELECT id FROM jobs WHERE provider='web' AND status='answered' AND updated<? LIMIT 100""",
+                    (abandoned,),
+                )
+                if not any(row["id"] not in live_ids for row in candidates):
+                    return
         with self.connection(True) as db:
             for row in db.execute("SELECT id FROM jobs WHERE provider='web' AND status='ringing' AND expires<=? LIMIT 100", (now,)).fetchall():
                 self._transition(db, row["id"], "failed", "Nobody joined before the call link expired")
@@ -976,6 +1000,17 @@ class Store:
             ).fetchall():
                 if row["id"] not in live_ids:
                     self._transition(db, row["id"], "failed", "Call interrupted: the gateway restarted or the connection was lost")
+
+    def bluetooth_candidates(self, workspace):
+        now = time.time()
+        with self.connection() as db:
+            return [dict(row) for row in db.execute(
+                """SELECT id,workspace,status,expires,updated FROM jobs WHERE provider='bluetooth' AND workspace=?
+                   AND status IN ('dispatching','provider_accepted','ringing','answered','unknown')
+                   AND created>? AND (updated<? OR created>?)
+                   AND (status!='dispatching' OR updated<?)
+                   ORDER BY updated LIMIT 4""", (workspace, now - 1200, now - 5, now - 690, now - 7),
+            )]
 
     def reconcile_candidates(self):
         with self.connection() as db:
@@ -987,6 +1022,23 @@ class Store:
     def touch(self, job_id):
         with self.connection(True) as db:
             db.execute("UPDATE jobs SET updated=? WHERE id=?", (time.time(), job_id))
+
+    def next_dispatch_due(self, channel):
+        with self.connection() as db:
+            return db.execute(
+                "SELECT MIN(not_before) FROM jobs WHERE channel=? AND status='queued' AND provider!='handset'",
+                (channel,),
+            ).fetchone()[0]
+
+    def next_webhook_due(self):
+        with self.connection() as db:
+            return db.execute(
+                """SELECT MIN(soonest) FROM (
+                    SELECT MIN(due) AS soonest FROM deliveries WHERE status='pending'
+                    UNION ALL
+                    SELECT MIN(due) FROM webhook_outbox WHERE status='pending'
+                )"""
+            ).fetchone()[0]
 
     def webhooks_due(self):
         """Check both queues without opening a write transaction or reading payloads."""
@@ -1024,7 +1076,7 @@ class Store:
         with self.connection(True) as db:
             db.execute("UPDATE deliveries SET status=?,attempt=?,due=? WHERE event_id=?",
                        ("sent" if success else "failed" if attempt >= 6 else "pending",
-                        attempt, time.time() + 5 * 3 ** attempt, event_id))
+                        attempt, time.time() + WEBHOOK_RETRY_BASE_SECONDS * 3 ** attempt, event_id))
 
     def next_outbox(self):
         with self.connection(True) as db:
@@ -1053,7 +1105,7 @@ class Store:
             db.execute(
                 "UPDATE webhook_outbox SET status=?,attempt=?,due=? WHERE id=?",
                 ("sent" if success else "failed" if attempt >= 6 else "pending",
-                 attempt, time.time() + 5 * 3 ** attempt, outbox_id),
+                 attempt, time.time() + WEBHOOK_RETRY_BASE_SECONDS * 3 ** attempt, outbox_id),
             )
 
     def prune(self):

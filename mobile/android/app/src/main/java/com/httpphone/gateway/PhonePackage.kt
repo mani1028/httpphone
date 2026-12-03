@@ -54,7 +54,7 @@ class PhoneModule(private val context: ReactApplicationContext) : ReactContextBa
         val sims = if ("sms" in channels || "voice" in channels) PhoneSettings.simCards(context) else emptyList()
         val selected = if (sims.isEmpty()) 0 else PhoneSettings.ensureSelectedSim(context, sims)
         val selectedSim = sims.firstOrNull { it.getInt("slot") == selected } ?: sims.firstOrNull()
-        val (activity, smsToday) = TodayStats.get(context)
+        val (activity, smsToday) = TodayStats.get(context, channels)
         val data = Arguments.createMap()
         data.putBoolean("paired", prefs.contains("token"))
         data.putBoolean("running", PhoneService.running)
@@ -87,21 +87,23 @@ class PhoneModule(private val context: ReactApplicationContext) : ReactContextBa
             simArray.pushMap(row)
         }
         data.putArray("sims", simArray)
-        data.putInt("todayTotal", activity.getInt("total"))
-        data.putInt("todayAnswered", activity.getInt("answered"))
-        data.putInt("todayUnanswered", activity.getInt("unanswered"))
-        data.putInt("todayTalkMinutes", activity.getInt("talkMinutes"))
-        data.putInt("todaySmsSent", smsToday.getInt("sent"))
-        data.putInt("todaySmsFailed", smsToday.getInt("failed"))
-        data.putInt("todaySmsDelivered", smsToday.getInt("delivered"))
-        data.putInt("todaySmsInbound", smsToday.getInt("inbound"))
+        data.putInt("todayTotal", activity?.optInt("total") ?: 0)
+        data.putInt("todayAnswered", activity?.optInt("answered") ?: 0)
+        data.putInt("todayUnanswered", activity?.optInt("unanswered") ?: 0)
+        data.putInt("todayTalkMinutes", activity?.optInt("talkMinutes") ?: 0)
+        data.putInt("todaySmsSent", smsToday?.optInt("sent") ?: 0)
+        data.putInt("todaySmsFailed", smsToday?.optInt("failed") ?: 0)
+        data.putInt("todaySmsDelivered", smsToday?.optInt("delivered") ?: 0)
+        data.putInt("todaySmsInbound", smsToday?.optInt("inbound") ?: 0)
         // Phone setup checklist: one source of truth for the first-run screen, Settings, and Start.
         data.putInt("sdk", Build.VERSION.SDK_INT)
         // WhatsApp through this phone (testing only): installed, and the Accessibility service that presses Send is on.
-        data.putBoolean("whatsappInstalled", WhatsAppAutomation.installed(context))
-        data.putBoolean("whatsappAccessOn", WhatsAppAutomation.enabled(context))
-        data.putBoolean("whatsappReady", WhatsAppAutomation.ready(context))
-        data.putBoolean("whatsappScreenAvailable", WhatsAppAutomation.screenAvailable(context))
+        if ("whatsapp" in channels) {
+            data.putBoolean("whatsappInstalled", WhatsAppAutomation.installed(context))
+            data.putBoolean("whatsappAccessOn", WhatsAppAutomation.enabled(context))
+            data.putBoolean("whatsappReady", WhatsAppAutomation.ready(context))
+            data.putBoolean("whatsappScreenAvailable", WhatsAppAutomation.screenAvailable(context))
+        }
         data.putBoolean("setupDone", GatewaySetup.setupDone(context))
         data.putBoolean("smsGranted", GatewaySetup.smsGranted(context))
         data.putBoolean("phoneGranted", GatewaySetup.phoneGranted(context))
@@ -112,14 +114,16 @@ class PhoneModule(private val context: ReactApplicationContext) : ReactContextBa
         data.putBoolean("setupRequiredReady", GatewaySetup.requiredReady(context))
         data.putBoolean("setupAllReady", GatewaySetup.allReady(context))
         // Android's own SMS rate limit and the gateway's soft throttle that stays below it.
-        val cap = SmsThrottle.cap(context)
-        data.putDouble("smsLimitAt", GatewaySetup.smsLimitAt(context).toDouble())
-        data.putBoolean("smsWaitingOnAndroid", SmsFlight.waitingOnAndroid())
-        data.putInt("smsCap", cap)
-        data.putInt("smsServerCap", SmsThrottle.serverCap(context))
-        data.putBoolean("smsOff", SmsThrottle.off(context))
-        data.putInt("smsUsed", SmsThrottle.used(context))
-        data.putDouble("smsResumeAt", SmsThrottle.resumeAt(context, cap).toDouble())
+        if ("sms" in channels) {
+            val cap = SmsThrottle.cap(context)
+            data.putDouble("smsLimitAt", GatewaySetup.smsLimitAt(context).toDouble())
+            data.putBoolean("smsWaitingOnAndroid", SmsFlight.waitingOnAndroid())
+            data.putInt("smsCap", cap)
+            data.putInt("smsServerCap", SmsThrottle.serverCap(context))
+            data.putBoolean("smsOff", SmsThrottle.off(context))
+            data.putInt("smsUsed", SmsThrottle.used(context))
+            data.putDouble("smsResumeAt", SmsThrottle.resumeAt(context, cap).toDouble())
+        }
         val enabledChannels = Arguments.createArray()
         for (name in channels) enabledChannels.pushString(name)
         data.putBoolean("channelsKnown", GatewayStatus.channelsKnown(context))
@@ -242,6 +246,26 @@ class PhoneModule(private val context: ReactApplicationContext) : ReactContextBa
                 promise.reject("sms_cap", "Could not save the limit on the gateway. ${PhoneSettings.friendlyError(e)}")
             }
         }.start()
+    }
+
+    @ReactMethod
+    fun openCallConnectionSettings(kind: String, promise: Promise) {
+        val action = when (kind) {
+            "bluetooth" -> Settings.ACTION_BLUETOOTH_SETTINGS
+            "internet" -> Settings.ACTION_WIRELESS_SETTINGS
+            else -> {
+                promise.reject("unsupported", "Unknown connection setting")
+                return
+            }
+        }
+        try {
+            context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            promise.resolve(null)
+        } catch (_: android.content.ActivityNotFoundException) {
+            promise.reject("settings_unavailable", "Open this connection setting from Android Settings.")
+        } catch (_: SecurityException) {
+            promise.reject("settings_unavailable", "This phone does not allow opening the connection setting.")
+        }
     }
 
     @ReactMethod
@@ -820,13 +844,14 @@ object PhoneSettings {
         val transient get() = code == 408 || code == 425 || code == 429
     }
 
-    fun post(server: String, path: String, data: JSONObject, token: String? = null): JSONObject {
+    fun post(server: String, path: String, data: JSONObject, token: String? = null,
+             readTimeoutMs: Int = 5000): JSONObject {
         val connection = URL(server + path).openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.requestMethod = "POST"
             connection.connectTimeout = 5000
-            connection.readTimeout = 5000
+            connection.readTimeout = readTimeoutMs
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
             if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")

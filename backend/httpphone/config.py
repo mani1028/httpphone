@@ -80,6 +80,8 @@ class Settings:
     voice_instructions: str = ""  # what the assistant agent is told; empty uses a short polite default
     android_store_url: str = ""  # approved public listing on PhonePe Appstore
     android_test_apk: bool = False
+    bluetooth_ai_port: int = 0
+    bluetooth_ai_secret: str = ""
 
     @classmethod
     def load(cls):
@@ -135,6 +137,8 @@ class Settings:
             get("HTTPPHONE_VOICE_INSTRUCTIONS", "").strip(),
             address(get("HTTPPHONE_ANDROID_STORE_URL", ""), {"https"}),
             get("HTTPPHONE_ANDROID_TEST_APK", "") == "1",
+            whole(get("HTTPPHONE_BLUETOOTH_AI_PORT", "0"), "HTTPPHONE_BLUETOOTH_AI_PORT", 0, 65535),
+            get("HTTPPHONE_BLUETOOTH_AI_SECRET", ""),
         )
         if settings.data_key:
             from .vault import Vault
@@ -153,6 +157,9 @@ class Settings:
             listing = urlsplit(settings.android_store_url)
             if listing.netloc not in {"phonepeappstore.com", "www.phonepeappstore.com", "indusappstore.com", "www.indusappstore.com"} or not listing.path.strip("/"):
                 raise ValueError("HTTPPHONE_ANDROID_STORE_URL must be a public PhonePe Appstore listing")
+        if settings.bluetooth_ai_port or settings.bluetooth_ai_secret:
+            if not (settings.bluetooth_ai_port and live_workspace and len(settings.bluetooth_ai_secret) >= 32):
+                raise ValueError("Bluetooth AI requires a loopback API port, live workspace, and 32+ character secret")
         Path(settings.db).parent.mkdir(parents=True, exist_ok=True)
         return settings
 

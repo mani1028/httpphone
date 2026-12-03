@@ -4,6 +4,7 @@ import json
 import logging
 import time
 from urllib.parse import quote
+from uuid import UUID
 
 import httpx
 
@@ -27,6 +28,8 @@ class Providers:
         self._client = client
         self._owns_client = client is None
         self._transport = transport
+        self.bluetooth_wake = asyncio.Event()
+        self.webhook_wake = asyncio.Event()
         self.web_calls = None  # set by the application: the registry of live browser calls
 
     @property
@@ -42,6 +45,9 @@ class Providers:
             await self._client.aclose()
 
     def available(self, workspace, provider):
+        if provider == "bluetooth":
+            return bool(workspace == self.settings.live_workspace
+                        and self.settings.bluetooth_ai_port and len(self.settings.bluetooth_ai_secret) >= 32)
         if provider == "web":
             return self.settings.web_calls
         if provider == "handset":
@@ -66,10 +72,87 @@ class Providers:
                     await self.change(job, step, "Simulator event")
             elif job["provider"] == "android":
                 await self.send_android(job)
+            elif job["provider"] == "bluetooth":
+                try:
+                    await self.submit_bluetooth(job)
+                finally:
+                    self.bluetooth_wake.set()
             elif job["provider"] == "web":
                 await self.open_web_call(job)
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
             await self.change(job, "unknown", "Provider outcome unavailable; dispatch will not be repeated")
+
+    @property
+    def bluetooth_api(self):
+        return f"http://127.0.0.1:{self.settings.bluetooth_ai_port}/api/internal/httpphone/calls"
+
+    @property
+    def bluetooth_headers(self):
+        return {"X-HTTPPhone-Bridge-Token": self.settings.bluetooth_ai_secret}
+
+    async def submit_bluetooth(self, job):
+        if not await asyncio.to_thread(self.store.confirm_dispatch, job):
+            return
+        try:
+            response = await self.client.post(self.bluetooth_api, headers=self.bluetooth_headers, json={
+                "job_id": job["id"], "recipient": job["recipient"], "expires": job["expires"],
+            })
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
+            await self.change(job, "failed", "The local Bluetooth voice bridge is unreachable")
+            return
+        refusal = {
+            401: "Bluetooth voice bridge credentials do not match",
+            403: "The recipient is not approved for live Bluetooth test calls",
+            404: "The Bluetooth bridge or assigned agent is unavailable",
+            409: "The Bluetooth bridge is busy or not configured",
+            410: "The dispatch deadline passed",
+            422: "The bridge rejected the call request",
+            429: "The Bluetooth bridge test call limit was reached",
+        }
+        if response.status_code in refusal:
+            state = "expired" if response.status_code == 410 else "failed"
+            await self.change(job, state, refusal[response.status_code])
+            return
+        response.raise_for_status()
+        await self.apply_bluetooth_status(job, response.json())
+
+    async def apply_bluetooth_status(self, job, data):
+        if data.get("session_id") != str(UUID(hex=job["id"])):
+            raise ValueError("Bridge returned a different call ID")
+        result = {
+            "submitted": ("provider_accepted", "Accepted by the Bluetooth call bridge"),
+            "pending_runtime": ("unknown", "Bridge submission is uncertain; check status before retrying"),
+            "answered": ("answered", "Bluetooth call audio connected to the AI agent"),
+            "completed": ("completed", "Bluetooth AI call ended"),
+            "failed": ("failed", "The Bluetooth AI call did not complete"),
+            "no_audio": ("failed", "No call audio connected; check the recipient and Bluetooth route"),
+        }.get(data.get("status"))
+        if not result:
+            raise ValueError("Unknown bridge status")
+        # A short call can finish between polls. Emit the observed answer before the terminal event.
+        if data.get("audio_connected") is True and result[0] in {"completed", "failed"}:
+            await self.change(job, "answered", "Bluetooth call audio connected to the AI agent")
+        if result[0] != job["status"]:
+            await self.change(job, *result, ref=data["session_id"])
+
+    async def reconcile_bluetooth(self, job):
+        if not self.available(job["workspace"], "bluetooth"):
+            return
+        try:
+            response = await self.client.get(
+                f"{self.bluetooth_api}/{job['id']}", headers=self.bluetooth_headers
+            )
+            if response.status_code == 404 and time.time() > job["expires"] + 15:
+                await self.change(job, "failed", "No call was found on the Bluetooth bridge")
+            elif response.is_success:
+                await self.apply_bluetooth_status(job, response.json())
+            elif time.time() > job["expires"] + 660:
+                await self.change(job, "unknown", "Could not verify the final Bluetooth call status")
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+            if time.time() > job["expires"] + 660:
+                await self.change(job, "unknown", "Could not verify the final Bluetooth call status")
+        finally:
+            await asyncio.to_thread(self.store.touch, job["id"])
 
     async def open_web_call(self, job):
         """A web call "rings" when its join link is ready; it is answered when the person opens it."""
@@ -178,18 +261,25 @@ class Providers:
         success = await self.post_signed(item["webhook_url"], item["webhook_secret"], item["body"].encode())
         await asyncio.to_thread(self.store.finish_outbox, item["id"], item["attempt"] + 1, success)
 
+    @staticmethod
+    def idle_delay(due):
+        # A bounded fallback handles wall-clock jumps and out-of-band maintenance.
+        return 30 if due is None else min(30, max(.05, due - time.time()))
+
     async def drain(self, channel, wake):
         while True:
             wake.clear()
             try:
                 while job := await asyncio.to_thread(self.store.claim, channel):
                     await self.submit(job)
+                delay = self.idle_delay(await asyncio.to_thread(self.store.next_dispatch_due, channel))
             except Exception:
                 # A transient fault (for example SQLite write contention) must not end the dispatch worker.
                 LOG.exception("Dispatch worker for %s recovered from an error", channel)
                 await asyncio.sleep(1)
+                delay = .05
             try:
-                await asyncio.wait_for(wake.wait(), timeout=1)
+                await asyncio.wait_for(wake.wait(), timeout=delay)
             except TimeoutError:
                 pass
 
@@ -220,12 +310,32 @@ class Providers:
                 LOG.exception("Maintenance worker recovered from an error")
             await asyncio.sleep(5)
 
+    async def bluetooth_worker(self):
+        """Poll promptly only while jobs are active; wake immediately on a fresh attempt."""
+        delay = 1
+        while True:
+            self.bluetooth_wake.clear()
+            try:
+                rows = await asyncio.to_thread(
+                    self.store.bluetooth_candidates, self.settings.live_workspace,
+                )
+                for job in rows:
+                    await self.reconcile_bluetooth(job)
+                delay = 1 if rows else 10
+            except Exception:
+                LOG.exception("Bluetooth status worker recovered from an error")
+                delay = 1
+            try:
+                await asyncio.wait_for(self.bluetooth_wake.wait(), timeout=delay)
+            except TimeoutError:
+                pass
+
     async def webhook_worker(self):
         while True:
+            self.webhook_wake.clear()
             try:
-                # A single read is enough on an idle tick. The existing write paths
-                # re-select work and resolve its current route if a delivery is due.
-                if await asyncio.to_thread(self.store.webhooks_due):
+                due = await asyncio.to_thread(self.store.next_webhook_due)
+                if due is not None and due <= time.time():
                     event = await asyncio.to_thread(self.store.next_delivery)
                     if event:
                         await self.deliver(event)
@@ -234,6 +344,15 @@ class Providers:
                     if outbox:
                         await self.deliver_outbox(outbox)
                         continue
+                    # A route may have been disabled since the pending-delivery lookup.
+                    await asyncio.sleep(.05)
+                    continue
+                delay = self.idle_delay(due)
             except Exception:
                 LOG.exception("Webhook worker recovered from an error")
-            await asyncio.sleep(1)
+                await asyncio.sleep(1)
+                continue
+            try:
+                await asyncio.wait_for(self.webhook_wake.wait(), timeout=delay)
+            except TimeoutError:
+                pass

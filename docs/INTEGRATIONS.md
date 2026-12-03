@@ -1,5 +1,7 @@
 # Live integration guide
 
+For real SIM calls with an AI agent, see the [optional Bluetooth pilot](BLUETOOTH-VOICE.md). It uses the same workspace dispatch key and signed webhooks.
+
 See the [developer integration roadmap](DEVELOPER-INTEGRATION-PLAN.md) for the simulator-first setup, current route support, and planned provider adapters.
 
 Start with the simulator and the README. Configure live traffic in one named workspace using `HTTPPHONE_LIVE_WORKSPACE`. For Indian commercial messaging or calling, confirm the sender, operator, registration, route and consent requirements before enabling a live connection. A consumer SIM and a recorded opt-in alone do not establish commercial authorization. [TRAI sender guidance](https://www.trai.gov.in/advice-to-senders) · [TRAI UCC FAQ](https://www.trai.gov.in/faqcategory/unsolicited-commercial-communicationsucc)

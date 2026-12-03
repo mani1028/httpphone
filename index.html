@@ -497,7 +497,7 @@ HTTPPHONE_PROVIDER=handset
               <div class="row-item"><span>Physical phone and carrier testing<small>Delivery receipts, dual SIM, reboot and Android battery behaviour still need broader testing across phones and carriers.</small></span></div>
               <div class="row-item"><span>Self-hosted gateway<small>The current deployment uses one gateway process per SQLite database. A managed, multi-tenant service is planned.</small></span></div>
               <div class="row-item"><span>Official WhatsApp Business API<small>Production WhatsApp delivery requires a separate official integration.</small></span><span class="badge idle">Unavailable</span></div>
-              <div class="row-item"><span>SIM call audio and SIP<small>The Android app dials and reports call status. Audio and AI conversations are available through browser call links.</small></span><span class="badge idle">Unavailable</span></div>
+              <div class="row-item"><span><a href="docs/BLUETOOTH-VOICE.md" data-doc="docs/BLUETOOTH-VOICE.md">SIM + AI over Bluetooth</a><small>Keep the SIM in Android and pair it with a Linux Bluetooth bridge. Use the same HTTPPhone API key and signed webhooks. Calls default to 10 minutes. Real handset and carrier audio still need verification.</small></span><span class="badge warn">Pilot</span></div>
             </div>
           </div>
         </div>
@@ -531,7 +531,7 @@ HTTPPHONE_PROVIDER=handset
           </div>
           <div class="qs-step">
             <span class="qs-num" aria-hidden="true">3</span>
-            <div><h3>Pair and start the gateway</h3><p>Enter the gateway address and pairing code in the app. Allow the permissions for your chosen services and tap <strong>Start gateway</strong>. Once your phone shows <strong>Online</strong> in the portal, try sending a test SMS to your own number.</p></div>
+            <div><h3>Pair and start the gateway</h3><p>Enter the gateway address and pairing code in the app. Choose <strong>SMS only</strong> or <strong>Calls only</strong> if you only need one service. Allow its permissions and tap <strong>Start gateway</strong>. Once your phone shows <strong>Online</strong> in the portal, try sending a test SMS to your own number.</p></div>
           </div>
         </div>
       </div>
@@ -552,7 +552,9 @@ HTTPPHONE_PROVIDER=handset
           <a class="doc" href="docs/DEPLOYMENT.md" data-doc="docs/DEPLOYMENT.md"><b>Deploy and secure<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></b><span>TLS proxy, secrets, backups, retention and erasure.</span></a>
           <a class="doc" href="docs/INTEGRATIONS.md" data-doc="docs/INTEGRATIONS.md"><b>Integrations<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></b><span>Optional routes, webhook signing and the app .env.</span></a>
           <a class="doc" href="docs/ANDROID-COMPANION.md" data-doc="docs/ANDROID-COMPANION.md"><b>Android companion<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></b><span>Capabilities, build, install and pairing.</span></a>
+          <a class="doc" href="docs/BLUETOOTH-VOICE.md" data-doc="docs/BLUETOOTH-VOICE.md"><b>Bluetooth SIM + AI<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></b><span>Pair a bridge, place API calls, and verify signed webhooks.</span></a>
           <a class="doc" href="docs/PHYSICAL-PHONE.md" data-doc="docs/PHYSICAL-PHONE.md"><b>Physical phone<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></b><span>The primary handset path, step by step.</span></a>
+          <a class="doc" href="docs/CALL-QA.md" data-doc="docs/CALL-QA.md"><b>Call timing and QA<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></b><span>Local measurements and the real-phone acceptance checklist.</span></a>
           <a class="doc" href="docs/QA-AND-MOBILE.md" data-doc="docs/QA-AND-MOBILE.md"><b>QA and mobile plan<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></b><span>Audit of user workflows and the mobile test plan.</span></a>
           <a class="doc" href="THIRD_PARTY_NOTICES.md" data-doc="THIRD_PARTY_NOTICES.md"><b>Third-party notices<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></b><span>Open-source projects that informed HTTPPhone.</span></a>
         </div>
@@ -570,6 +572,10 @@ HTTPPHONE_PROVIDER=handset
           <details>
             <summary>How are SMS and calls delivered?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
             <div class="answer"><p>A paired Android phone sends SMS and dials through its SIM. Browser call links use the built-in echo agent or an optional AI agent. The simulator lets you test requests and webhooks without sending anything.</p></div>
+          </details>
+          <details>
+            <summary>Can an AI agent speak through my SIM?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+            <div class="answer"><p>The Android app alone can dial, not relay cellular call audio. The optional <a href="docs/BLUETOOTH-VOICE.md" data-doc="docs/BLUETOOTH-VOICE.md">Bluetooth pilot</a> uses a nearby Linux bridge and an AI4Calling agent to handle audio. It is for approved test numbers and needs physical handset testing. Your SIM plan and any AI provider charges apply.</p></div>
           </details>
           <details>
             <summary>How long can a browser call last?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>

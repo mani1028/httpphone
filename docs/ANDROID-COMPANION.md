@@ -14,7 +14,7 @@ Lightweight SIM gateway: pair once, keep the foreground service running, send/re
 | Outbound SIM dial and call state | Implemented; Android line activity is not proof the recipient answered. |
 | Resume after reboot if the gateway was left running | Best effort. Confirm Online after reboot and start manually if Android blocks it. |
 | WhatsApp from the phone's own account (testing only, needs the Accessibility service turned on) | Experimental, untested on a real phone. See [WHATSAPP-PHONE.md](WHATSAPP-PHONE.md) |
-| Bidirectional cellular call audio / SIP on phone | Unsupported on stock Android. For real-time voice use a [web call](WEB-CALLS.md) |
+| Bidirectional cellular call audio / SIP on phone | Unsupported in the APK alone. Use a [web call](WEB-CALLS.md) or a [Linux Bluetooth bridge](BLUETOOTH-VOICE.md) for the SIM + AI pilot |
 
 ## Run and pair
 
@@ -31,12 +31,26 @@ cd android && ./gradlew assembleDebug
 For LAN testing use `.venv/bin/python scripts/run_local.py --lan YOUR_MAC_LAN_IP` and enter the printed HTTP origin in the debug APK.
 
 1. Portal → **Connect phone** → pairing code.
-2. App → enter the server and code, choose the services you want (or keep the portal's selection), then tap **Pair phone**.
+2. App → enter the server and code, choose **SMS only**, **Calls only**, or the services you want (or keep the portal's selection), then tap **Pair phone**.
 3. **Start gateway** and grant only the permissions needed by your enabled services, plus notifications. If the portal changes this phone's services, the app updates after it syncs.
 4. Portal → **Webhooks** → HTTPS URL + secret.
 5. Authorize a recipient, send via **SMS** with **Paired phone SIM**, or dial via **Voice**.
 
+With the updated server, a Calls-only phone can hold its idle poll so a
+new dial request wakes it without waiting for the next five-second check.
+Older servers and mixed modes keep their usual polling. This improves
+pickup of a queued job, not how fast a carrier rings the recipient.
+
 Swiping HTTPPhone out of Recents closes the app screen, not the user-started foreground gateway on standard Android. Confirm the gateway notification and portal check-ins on each target handset. Stop in-app to disable the saved run preference. Android's Active apps Stop or Settings Force stop stops the gateway; open HTTPPhone and tap Start gateway to resume. Vendor battery settings and Doze can still affect unattended delivery.
+
+## Bluetooth and internet setup
+
+In voice-enabled workspaces, **Settings → Call connection** opens Android’s
+Bluetooth or wireless settings. Pair the Linux bridge there and enable **Phone
+calls** for that pairing. These buttons do not scan for devices, grant access,
+verify the bridge, or change Android’s call audio themselves. Regular app
+internet access was already enabled. See the [Bluetooth setup guide](BLUETOOTH-VOICE.md)
+for the portal/API, webhook, and real-phone acceptance tests.
 
 ## Signed release build
 

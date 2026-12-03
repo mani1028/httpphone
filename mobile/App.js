@@ -238,6 +238,14 @@ function PairPanel({ phone, server, code, notice, busy, setServer, setCode, onPa
       <Text style={styles.fieldLabel}>Services on this phone</Text>
       <Text style={styles.hint}>Pick only the services this phone should handle. The pairing code must allow them.</Text>
       <View style={styles.serviceChoices}>
+        {[['sms', 'SMS only'], ['voice', 'Calls only']].map(([id, title]) => (
+          <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: selection?.length === 1 && selection[0] === id }}
+            disabled={busy} onPress={() => setSelection([id])} style={styles.serviceChoice}>
+            <Text style={styles.serviceChoiceText}>{title}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <View style={styles.serviceChoices}>
         {PHONE_SERVICES.map(({ id, title }) => {
           const selected = selection?.includes(id) === true
           return (
@@ -416,10 +424,11 @@ function SettingsToggle({ title, summary, expanded, onPress }) {
   )
 }
 
-function SettingsTab({ phone, busy, onStop, onStart, onForget, onFix, onSmsCap, onSelectSim }) {
+function SettingsTab({ phone, busy, onStop, onStart, onForget, onFix, onSmsCap, onSelectSim, onConnectionSettings }) {
   const enabled = enabledSet(phone)
   const [showPermissions, setShowPermissions] = useState(null)
   const [showWorkspace, setShowWorkspace] = useState(false)
+  const [showCallConnection, setShowCallConnection] = useState(false)
   const missing = missingItems(phone).length
   const permissionsOpen = showPermissions ?? (missing > 0)
   return (
@@ -448,6 +457,15 @@ function SettingsTab({ phone, busy, onStop, onStart, onForget, onFix, onSmsCap, 
         {permissionsOpen && <SetupChecklist phone={phone} busy={busy} onFix={onFix} />}
       </View>
       {(enabled.has('sms') || enabled.has('voice')) && <SimCard phone={phone} busy={busy} onSelect={onSelectSim} />}
+      {enabled.has('voice') && <View style={styles.card}>
+        <SettingsToggle title="Call connection" summary={phone.online ? 'Phone network connected' : 'Phone network offline'}
+          expanded={showCallConnection} onPress={() => setShowCallConnection(!showCallConnection)} />
+        {showCallConnection && <>
+          <Text style={styles.settingsMeta}>For SIM + AI calls, pair your phone with the Bluetooth bridge and enable Phone calls for that device. The portal tracks the call.</Text>
+          <ActionButton title="Open Bluetooth settings" disabled={busy} onPress={() => onConnectionSettings('bluetooth')} />
+          <ActionButton title="Open internet settings" disabled={busy} onPress={() => onConnectionSettings('internet')} />
+        </>}
+      </View>}
       {enabled.has('sms') && <SmsSafetyCard phone={phone} busy={busy} onChange={onSmsCap} />}
       <View style={styles.card}>
         <SettingsToggle title="Connection details" expanded={showWorkspace} onPress={() => setShowWorkspace(!showWorkspace)} />
@@ -498,12 +516,24 @@ export default function App() {
   }
 
   useEffect(() => {
-    const refresh = () => { if (AppState.currentState === 'active') void update().catch(() => {}) }
-    refresh()
-    const timer = setInterval(refresh, 1500)
-    const wake = AppState.addEventListener('change', state => { if (state === 'active') refresh() })
+    let timer
+    let inFlight = false
+    let stopped = false
+    const refresh = async () => {
+      if (stopped || inFlight || (AppState.currentState && AppState.currentState !== 'active')) return
+      inFlight = true
+      try { await update() } catch { /* Next visible tick retries. */ } finally {
+        inFlight = false
+        if (!stopped && AppState.currentState === 'active') timer = setTimeout(refresh, 1500)
+      }
+    }
+    const wake = AppState.addEventListener('change', state => {
+      clearTimeout(timer)
+      if (state === 'active') void refresh()
+    })
+    void refresh()
     const fallback = setTimeout(() => setLoaded(true), 4000)
-    return () => { clearInterval(timer); clearTimeout(fallback); wake.remove() }
+    return () => { stopped = true; clearTimeout(timer); clearTimeout(fallback); wake.remove() }
   }, [])
 
   // Keep capabilities synced with the portal even while the gateway service is stopped.
@@ -605,6 +635,7 @@ export default function App() {
                 onForget={() => perform(async () => { await gateway.forget(); setTab('home') })}
                 onFix={id => perform(async () => { const message = await grantItem(id); if (message) throw new Error(message) })}
                 onSelectSim={slot => perform(async () => gateway.selectSim(slot))}
+                onConnectionSettings={kind => perform(() => gateway.openCallConnectionSettings(kind))}
                 onSmsCap={cap => perform(async () => gateway.setSmsCap(cap))}
               />
             )}

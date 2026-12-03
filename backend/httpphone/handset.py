@@ -560,15 +560,21 @@ def _pull_response(db, store, workspace, enabled, job=None):
     }
 
 
-def pull(store, token, channels=None):
-    """Use a short read snapshot for idle polls; recheck auth and queue under the write lock before claiming."""
+def pull(store, token, channels=None, *, include_route=False):
+    """Use a short read snapshot; recheck auth and queue under the write lock before claiming."""
+    def present(db, device, enabled, job=None):
+        response = _pull_response(db, store, device["workspace"], enabled, job)
+        if include_route:
+            response["_route"] = (device["workspace"], device["id"])
+        return response
+
     with store.connection() as db:
         db.execute("BEGIN")  # Auth, capabilities and queue presence see one consistent snapshot.
         device = auth(store, db, token)
         if device["last_seen"] > time.time() - HEARTBEAT_INTERVAL_SECONDS:
             enabled, wanted = _pull_channels(db, store, device, channels)
             if not wanted or not db.execute("SELECT 1 " + _PULL_QUEUE + " LIMIT 1", _pull_args(device, wanted)).fetchone():
-                return _pull_response(db, store, device["workspace"], enabled)
+                return present(db, device, enabled)
     with store.connection(True) as db:
         device = auth(store, db, token)
         now = time.time()
@@ -576,7 +582,7 @@ def pull(store, token, channels=None):
             db.execute("UPDATE handsets SET last_seen=? WHERE id=?", (now, device["id"]))
         enabled, wanted = _pull_channels(db, store, device, channels)
         job = _claim_next(store, db, device, wanted) if wanted else None
-        return _pull_response(db, store, device["workspace"], enabled, job)
+        return present(db, device, enabled, job)
 
 
 def _claim_next(store, db, device, wanted):
@@ -646,6 +652,17 @@ def inbound(store, token, payload):
 
 def sweep(store):
     now = time.time()
+    # Reserve the writer only when cleanup is likely needed. The write path rechecks all deadlines.
+    with store.connection() as db:
+        due = db.execute(
+            """SELECT EXISTS(SELECT 1 FROM handset_pairs WHERE expires<=?)
+               OR EXISTS(SELECT 1 FROM jobs WHERE provider='handset'
+                   AND ((status='queued' AND expires<=?) OR (status='dispatching' AND updated<?)
+                     OR (channel='voice' AND status IN ('ringing','answered') AND updated<?)))""",
+            (now, now, now - 120, now - 7200),
+        ).fetchone()[0]
+        if not due:
+            return
     with store.connection(True) as db:
         db.execute("DELETE FROM handset_pairs WHERE expires<=?", (now,))
         rows = db.execute(

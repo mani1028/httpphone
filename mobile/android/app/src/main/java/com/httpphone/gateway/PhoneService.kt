@@ -76,6 +76,7 @@ class PhoneService : Service() {
     private val executor = Executors.newSingleThreadScheduledExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var idleCycles = 0
+    private var voiceWaitMaxMs = 0
     private var offlineCycles = 0
     @Volatile private var callWatch: PhoneStateListener? = null
     private var watchedTelephony: TelephonyManager? = null
@@ -96,6 +97,8 @@ class PhoneService : Service() {
         private const val BACKLOG_PACE_MS = 500L
         private const val ACTIVE_POLL_MS = 2_000L
         private const val IDLE_POLL_MS = 5_000L
+        private const val VOICE_REPOLL_MS = 300L
+        private const val MAX_VOICE_WAIT_MS = 12_000
         private const val EMPTY_BEFORE_IDLE = 3
     }
 
@@ -163,7 +166,7 @@ class PhoneService : Service() {
                 report(address, token, "/v1/handset/jobs/$id/result", result)
                 SmsJournal.ack(this, id, outcome)
             }
-            WhatsAppAutomation.expire(this)
+            if (WhatsAppAutomation.busy()) WhatsAppAutomation.expire(this)
             val requestedAt = SystemClock.elapsedRealtime()
             // At the soft SMS cap only calls are pulled; SMS jobs stay queued on the server and resume on their own.
             val serverChannels = GatewayStatus.serverChannels(this)
@@ -181,12 +184,29 @@ class PhoneService : Service() {
                 wanted.put("whatsapp")
             }
             val pullBody = JSONObject().put("channels", wanted)
-            val response = PhoneSettings.post(address, "/v1/handset/pull", pullBody, token)
+            // Do not hold mixed-mode polls: inbound SMS and WhatsApp need their normal cadence.
+            val waitMs = if (serverChannels == setOf("voice") && wanted.optString(0) == "voice"
+                && idleCycles >= EMPTY_BEFORE_IDLE) voiceWaitMaxMs else 0
+            if (waitMs > 0) pullBody.put("wait_ms", waitMs)
+            val response = try {
+                PhoneSettings.post(address, "/v1/handset/pull", pullBody, token, readTimeoutMs = 5000 + waitMs)
+            } catch (error: PhoneSettings.Rejected) {
+                // The server might have rolled back to a version without the optional wait field.
+                // Validation errors happen before a job is claimed.
+                if (waitMs == 0 || error.code != 422) throw error
+                voiceWaitMaxMs = 0
+                pullBody.remove("wait_ms")
+                PhoneSettings.post(address, "/v1/handset/pull", pullBody, token)
+            }
+            voiceWaitMaxMs = response.optInt("voice_wait_max_ms", 0).coerceIn(0, MAX_VOICE_WAIT_MS)
+            val waitedMs = response.optLong("voice_waited_ms", 0).coerceIn(0, waitMs.toLong())
             offlineCycles = 0
             PhoneSettings.acceptGatewayChannels(this, token, GatewayStatus.parse(response))
             val effectiveChannels = GatewayStatus.serverChannels(this)
             // The website owns the sending limit; follow it so the app and the portal never disagree.
-            response.optInt("sms_per_minute", 0).takeIf { it > 0 }?.let { SmsThrottle.setServerCap(this, it) }
+            if ("sms" in effectiveChannels) {
+                response.optInt("sms_per_minute", 0).takeIf { it > 0 }?.let { SmsThrottle.setServerCap(this, it) }
+            }
             lastSyncAt = System.currentTimeMillis()
             state = when {
                 effectiveChannels.isEmpty() -> "Online · no services enabled"
@@ -202,11 +222,15 @@ class PhoneService : Service() {
                 // Do not transmit newly collected messages after SMS is remotely disabled.
                 if ("sms" in effectiveChannels && GatewaySetup.smsGranted(this)) flushInbound(address, token)
                 idleCycles = minOf(EMPTY_BEFORE_IDLE, idleCycles + 1)
-                return if (idleCycles >= EMPTY_BEFORE_IDLE) IDLE_POLL_MS else ACTIVE_POLL_MS
+                return when {
+                    waitMs > 0 && waitedMs >= 500 && voiceWaitMaxMs > 0 -> VOICE_REPOLL_MS
+                    idleCycles >= EMPTY_BEFORE_IDLE -> IDLE_POLL_MS
+                    else -> ACTIVE_POLL_MS
+                }
             }
             idleCycles = 0
             if (!running || !PhoneSettings.shouldRunGateway(this) || Thread.currentThread().isInterrupted) return null
-            if (SystemClock.elapsedRealtime() - requestedAt >= response.optLong("dispatch_seconds") * 1000) {
+            if (SystemClock.elapsedRealtime() - requestedAt - waitedMs >= response.optLong("dispatch_seconds") * 1000) {
                 SmsJournal.fail(this, job.getString("id"), sms = job.optString("channel") != "voice")
                 return BACKLOG_PACE_MS
             }

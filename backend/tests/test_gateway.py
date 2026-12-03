@@ -301,6 +301,8 @@ class GatewayTests(unittest.TestCase):
             store = Store(self.config)
             with store.connection(True) as db:
                 db.execute("UPDATE deliveries SET due=0 WHERE status='pending'")
+            # The fixture forces a retry deadline directly in SQLite; wake the worker after the edit.
+            client.portal.call(client.app.state.providers.webhook_wake.set)
             deadline = time.monotonic() + 3
             while len(calls) < 4 and time.monotonic() < deadline:
                 time.sleep(.02)

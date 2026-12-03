@@ -91,6 +91,7 @@ function routeProviderLabel(provider: string, platformCloud: boolean) {
   if (provider === 'simulator') return 'Test · local'
   if (provider === 'handset') return 'Handset · your SIM'
   if (provider === 'web') return 'Web call'
+  if (provider === 'bluetooth') return 'SIM + AI (Bluetooth)'
   if (provider === 'android') return platformCloud ? 'Cloud SMS · platform Android local' : 'Android local server'
   return label(provider)
 }
@@ -423,6 +424,14 @@ function IntegrationsHub({ status, paired, onNavigate }: {
         <p>Connect your backend and run a test request with the built-in simulator.</p>
         <button type="button" className="secondary" onClick={() => onNavigate('Developers')}>Integrate</button>
       </Panel>
+      {status.providers.bluetooth && !status.key_device && <Panel title="SIM + AI (Bluetooth)" className="integration-lane">
+        <State value="configured" />
+        <p>Call an approved number from your Bluetooth-paired Android SIM with the assigned AI4Calling agent.</p>
+        <div className="row">
+          <button type="button" className="secondary" onClick={() => onNavigate('Developers')}>API example</button>
+          {status.services.voice && <button type="button" className="secondary" onClick={() => onNavigate('Voice')}>Voice activity</button>}
+        </div>
+      </Panel>}
       {status.providers.android && <Panel title="Android Local Server" className="integration-lane">
         <p>This workspace can send SMS through the configured Android Local Server.</p>
         <button type="button" className="secondary" onClick={() => onNavigate('SMS')}>Open SMS</button>
@@ -546,6 +555,12 @@ function PhonePairing({ api, status, phones, reconnectPhone, onClose, onConnecte
         </label>
         <details>
           <summary>Phone channels</summary>
+          <div className="row">
+            <button type="button" className="secondary" disabled={busy || !status.services.sms}
+              onClick={() => setChannels({ sms: true, voice: false, whatsapp: false })}>SMS only</button>
+            <button type="button" className="secondary" disabled={busy || !status.services.voice}
+              onClick={() => setChannels({ sms: false, voice: true, whatsapp: false })}>Calls only</button>
+          </div>
           <fieldset className="device-channel-pick" aria-label="Phone channels">
             {(['sms', 'voice', 'whatsapp'] as const).map(channel => <label className="check" key={channel}>
               <input type="checkbox" checked={channels[channel]} disabled={!status.services[channel]}
@@ -1160,7 +1175,7 @@ function ActivitySummary({ api, services }: { api: Api; services: DeviceChannels
 }
 
 type SendMode = 'live' | 'test'
-type RouteProvider = 'handset' | 'android' | 'web'
+type RouteProvider = 'handset' | 'android' | 'web' | 'bluetooth'
 type PhoneInfo = {
   id: string; name: string; online: boolean; paired_at: number; last_seen: number; channels: DeviceChannels
   last_reconnect_id?: string
@@ -1203,6 +1218,7 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
   const isSms = channel === 'sms'
   const isWhatsApp = channel === 'whatsapp'
   const webReady = isVoice && Boolean(status.providers.web)
+  const bluetoothReady = isVoice && Boolean(status.providers.bluetooth) && !lockedDevice && !status.key_device
   const phoneOnly = lockedDevice
   const targetDevice = lockedDevice || status.key_device
   const eligiblePhones = phones.filter(phone =>
@@ -1210,7 +1226,7 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
   const hasPhoneRoute = eligiblePhones.length > 0
   const webInviteReady = status.capabilities.web_invite && status.services.sms && phones.some(phone => phone.channels.sms)
   const defaultRoute: RouteProvider = phoneOnly || hasPhoneRoute ? 'handset'
-    : webReady ? 'web' : isSms && status.providers.android ? 'android' : 'handset'
+    : bluetoothReady ? 'bluetooth' : webReady ? 'web' : isSms && status.providers.android ? 'android' : 'handset'
   const [mode, setMode] = useState<SendMode>('test')
   const [route, setRoute] = useState<RouteProvider>(defaultRoute)
   const [phoneChoice, setPhoneChoice] = useState('')
@@ -1263,12 +1279,13 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
       return [{ value: 'handset' as RouteProvider, label: 'This phone' }]
     }
     const routes: { value: RouteProvider; label: string }[] = []
+    if (bluetoothReady) routes.push({ value: 'bluetooth', label: 'SIM + AI · Bluetooth phone' })
     if (webReady) routes.push({ value: 'web', label: 'Web call · talk in a browser' })
     const cloud = Boolean(status.platform_cloud)
     if (hasPhoneRoute) routes.push({ value: 'handset', label: isWhatsApp ? 'Paired phone · WhatsApp account (testing)' : 'Handset · your SIM' })
     if (isSms && status.providers.android) routes.push({ value: 'android', label: routeProviderLabel('android', cloud) })
     return routes.length ? routes : [{ value: 'handset' as RouteProvider, label: 'Handset · your SIM' }]
-  }, [phoneOnly, hasPhoneRoute, status, isSms, isWhatsApp, webReady])
+  }, [phoneOnly, hasPhoneRoute, status, isSms, isWhatsApp, webReady, bluetoothReady])
 
   useEffect(() => {
     if (composeOnOpen) {
@@ -1366,25 +1383,58 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
     const request = ++selection.current
     try {
       const response = await api<Timeline>(`${path}/${jobId}`)
-      if (request === selection.current) setTimeline(response)
+      if (request === selection.current) {
+        setTimeline(response)
+        const { events: _events, can_end: _canEnd, ...summary } = response
+        // A status-filtered page is owned by its list query, not by the detail sheet.
+        if (!filters.status) setJobs(rows => rows.map(row => row.id === summary.id ? { ...row, ...summary } : row))
+      }
     } catch (err) {
       if (request === selection.current) setError(message(err))
     }
-  }, [api, path])
+  }, [api, path, filters.status])
 
   const isActiveJob = (job: Job) => pollingStates.has(job.status) &&
     !(job.status === 'sent' && ((job.channel === 'whatsapp' && ['handset', 'handset_whatsapp'].includes(job.provider)) || job.provider === 'simulator'))
   const activeTimeline = timeline && isActiveJob(timeline) ? timeline.id : undefined
-  const polling = !showInbox && jobs.some(isActiveJob)
+  const polling = !showInbox && offset === 0 && jobs.some(job => isActiveJob(job) && (filters.status || job.id !== activeTimeline))
   useEffect(() => {
     if (!polling && !activeTimeline) return
-    const timer = window.setInterval(() => {
-      if (document.hidden) return
-      if (polling && offset === 0) void refresh()
-      if (activeTimeline) void select(activeTimeline, true)
-    }, 3000)
-    return () => window.clearInterval(timer)
-  }, [polling, activeTimeline, offset, refresh, select])
+    let stopped = false
+    let fetching = false
+    let timer: number | undefined
+    let lastListRead = 0
+    const schedule = () => {
+      window.clearTimeout(timer)
+      if (!stopped && !document.hidden) timer = window.setTimeout(tick, activeTimeline ? 2000 : 3000)
+    }
+    const tick = async () => {
+      if (stopped || document.hidden || fetching) return
+      fetching = true
+      const now = Date.now()
+      const shouldRefresh = polling && (!activeTimeline || now - lastListRead >= 8000)
+      if (shouldRefresh) lastListRead = now
+      try {
+        // Read the list first, so the newer single-job response wins if both contain this row.
+        if (shouldRefresh) await refresh()
+        if (!stopped && !document.hidden && activeTimeline) await select(activeTimeline, true)
+      } finally {
+        fetching = false
+        schedule()
+      }
+    }
+    const onVisibility = () => {
+      window.clearTimeout(timer)
+      if (!document.hidden) void tick()
+    }
+    schedule()
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      stopped = true
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [polling, activeTimeline, refresh, select])
 
   const liveBlocked = mode === 'live' && (
     Boolean(routeIssue)
@@ -1581,6 +1631,7 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
             <option value="live">Live</option>
             <option value="test">Test</option>
             {webReady && <option value="web">Web call</option>}
+            {bluetoothReady && <option value="bluetooth">SIM + AI (Bluetooth)</option>}
             {paired && <option value="handset">Paired phone</option>}
             {isSms && status.providers.android && <option value="android">Android Local Server</option>}
           </select></label>}
@@ -1783,6 +1834,8 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
               onChange={event => setInvite(event.target.checked)} /> Text the link to the recipient from the paired phone</label>
             {!webInviteReady && <p className="muted">Texting the link needs SMS enabled on both the workspace and a paired phone, plus HTTPPHONE_PUBLIC_URL. You can still copy the link from the call detail.</p>}
           </>}
+          {isVoice && mode === 'live' && effectiveProvider === 'bluetooth' &&
+            <p className="muted">The paired Bluetooth phone dials from its SIM. Your assigned AI4Calling agent speaks on the call. Use only an approved test number.</p>}
           {isVoice && mode === 'live' && effectiveProvider === 'handset' &&
             <p className="muted">The paired phone dials the recipient and reports status.</p>}
           <details>
@@ -2074,6 +2127,14 @@ function Settings({ api, status, phoneCount, updated, openAdvanced, identity, si
           </div>
           <span className="settings-count">{activeCount} of 3 active</span>
         </div>
+        {isAdmin && <div className="row">
+          <button type="button" className="secondary" disabled={busy} onClick={() => {
+            setChannelDraft({ sms: true, voice: false, whatsapp: false }); setResult(undefined)
+          }}>SMS only</button>
+          <button type="button" className="secondary" disabled={busy} onClick={() => {
+            setChannelDraft({ sms: false, voice: true, whatsapp: false }); setResult(undefined)
+          }}>Calls only</button>
+        </div>}
         <div className="service-list">
           {services.map(item => {
             const enabled = choices[item.key]

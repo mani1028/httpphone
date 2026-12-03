@@ -230,22 +230,24 @@ object SmsThrottle {
 
 /** Today's totals for the Home tab, cached briefly so the 1.5 s status poll does not rescan the whole journal. */
 object TodayStats {
-    private var at = 0L
+    private const val CACHE_MS = 3_000L
+    private var callsAt = 0L
+    private var smsAt = 0L
     private var calls: JSONObject? = null
     private var sms: JSONObject? = null
 
     @Synchronized
-    fun get(context: Context): Pair<JSONObject, JSONObject> {
-        val now = System.currentTimeMillis()
-        val cachedCalls = calls
-        val cachedSms = sms
-        if (cachedCalls != null && cachedSms != null && now - at < 3_000L) return cachedCalls to cachedSms
-        val freshCalls = PhoneSettings.todayActivity(context)
-        val freshSms = PhoneSettings.todaySms(context)
-        calls = freshCalls
-        sms = freshSms
-        at = now
-        return freshCalls to freshSms
+    fun get(context: Context, channels: Set<String>): Pair<JSONObject?, JSONObject?> {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if ("voice" in channels && (calls == null || now - callsAt >= CACHE_MS)) {
+            calls = PhoneSettings.todayActivity(context)
+            callsAt = now
+        }
+        if ("sms" in channels && (sms == null || now - smsAt >= CACHE_MS)) {
+            sms = PhoneSettings.todaySms(context)
+            smsAt = now
+        }
+        return calls.takeIf { "voice" in channels } to sms.takeIf { "sms" in channels }
     }
 }
 

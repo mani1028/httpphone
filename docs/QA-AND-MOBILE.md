@@ -1,5 +1,7 @@
 # HTTPPhone QA and mobile app plan
 
+For current call setup measurements and physical-device gates, see [Call QA and latency](CALL-QA.md).
+
 ## Release verdict
 
 The simulator is ready for a local product demo. A live pilot still needs a physical Android phone and SIM, consenting recipients, and a reachable HTTPS callback endpoint for webhooks. Validate the browser layout in real desktop and mobile browsers before treating it as device-tested.

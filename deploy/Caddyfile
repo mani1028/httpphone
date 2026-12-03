@@ -1,0 +1,22 @@
+# TLS front door for HTTPPhone. Caddy obtains and renews the certificate on its own.
+# Set HTTPPHONE_DOMAIN (for example gateway.example.com) and point its DNS record at this server first.
+{$HTTPPHONE_DOMAIN} {
+	encode zstd gzip
+
+	# Requests larger than the API ever needs are refused before they reach the gateway.
+	request_body {
+		max_size 1MB
+	}
+
+	reverse_proxy gateway:8000 {
+		# Replace, never append to, what the client sent: the gateway trusts exactly one proxy hop
+		# (HTTPPHONE_TRUST_PROXY=1) and uses this header to throttle failed logins and pairing guesses.
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+	}
+}

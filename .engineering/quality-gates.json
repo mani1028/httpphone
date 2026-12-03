@@ -1,0 +1,256 @@
+{
+  "schema_version": 1,
+  "profile": "application",
+  "owner": "httpphone",
+  "profile_rationale": "Single-instance FastAPI + React portal + Android companion communication gateway.",
+  "discovery": {
+    "markers": [
+      "backend/httpphone",
+      "frontend/package.json",
+      "mobile/android"
+    ],
+    "discovered_scripts": {
+      "backend_tests": [
+        ".venv/bin/python",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "backend/tests",
+        "-v"
+      ],
+      "frontend_build": [
+        "npm",
+        "--prefix",
+        "frontend",
+        "run",
+        "build"
+      ]
+    },
+    "notice": "Inspect script bodies and test/scanner configurations before approving commands."
+  },
+  "checks": [
+    {
+      "id": "lint",
+      "category": "lint",
+      "status": "configured",
+      "command": [
+        "npm",
+        "--prefix",
+        "frontend",
+        "exec",
+        "--",
+        "tsc",
+        "--noEmit"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 600,
+      "stages": [
+        "change",
+        "release"
+      ],
+      "purpose": "Typecheck the React portal.",
+      "reason": ""
+    },
+    {
+      "id": "static_analysis",
+      "category": "static_analysis",
+      "status": "configured",
+      "command": [
+        ".venv/bin/python",
+        "-m",
+        "compileall",
+        "-q",
+        "backend/httpphone"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 600,
+      "stages": [
+        "change",
+        "release"
+      ],
+      "purpose": "Byte-compile backend package for syntax errors.",
+      "reason": ""
+    },
+    {
+      "id": "tests",
+      "category": "tests",
+      "status": "configured",
+      "command": [
+        ".venv/bin/python",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "backend/tests",
+        "-v"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 600,
+      "stages": [
+        "change",
+        "release"
+      ],
+      "purpose": "Run gateway, handset, and business unit tests.",
+      "reason": ""
+    },
+    {
+      "id": "secret_scan",
+      "category": "secret_scan",
+      "status": "configured",
+      "command": [
+        "gitleaks",
+        "detect",
+        "--source",
+        ".",
+        "--no-git",
+        "--redact",
+        "-c",
+        ".gitleaks.toml"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 600,
+      "stages": [
+        "change",
+        "release"
+      ],
+      "purpose": "Scan the working tree for accidental secrets.",
+      "reason": ""
+    },
+    {
+      "id": "dependency_scan",
+      "category": "dependency_scan",
+      "status": "configured",
+      "command": [
+        ".venv/bin/pip-audit",
+        "-r",
+        "backend/requirements.txt",
+        "--strict"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 600,
+      "stages": [
+        "change",
+        "release"
+      ],
+      "purpose": "Fail on known vulnerabilities in the pinned backend dependencies.",
+      "reason": ""
+    },
+    {
+      "id": "security_scan",
+      "category": "security_scan",
+      "status": "configured",
+      "command": [
+        ".venv/bin/bandit",
+        "-q",
+        "-r",
+        "backend/httpphone"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 600,
+      "stages": [
+        "change",
+        "release"
+      ],
+      "purpose": "Static security analysis of the gateway; findings fail the gate (justified nosec notes only).",
+      "reason": ""
+    },
+    {
+      "id": "build",
+      "category": "build",
+      "status": "configured",
+      "command": [
+        "npm",
+        "--prefix",
+        "frontend",
+        "run",
+        "build"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 600,
+      "stages": [
+        "change",
+        "release"
+      ],
+      "purpose": "Production build of the portal static assets.",
+      "reason": ""
+    },
+    {
+      "id": "authorization",
+      "category": "authorization",
+      "status": "configured",
+      "command": [
+        ".venv/bin/python",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "backend/tests",
+        "-p",
+        "test_gateway.py",
+        "-v"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 600,
+      "stages": [
+        "change",
+        "release"
+      ],
+      "purpose": "Gateway tests covering API key scopes, tenant isolation, and provider authz.",
+      "reason": ""
+    },
+    {
+      "id": "database",
+      "category": "database",
+      "status": "not_applicable",
+      "command": [],
+      "cwd": ".",
+      "timeout_seconds": 600,
+      "stages": [
+        "change",
+        "release"
+      ],
+      "purpose": "",
+      "reason": "SQLite schema is created at startup from SCHEMA strings; Alembic/Postgres not adopted for the single-instance profile."
+    },
+    {
+      "id": "workflow",
+      "category": "workflow",
+      "status": "configured",
+      "command": [
+        ".venv/bin/python",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "backend/tests",
+        "-p",
+        "test_handset.py",
+        "-v"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 600,
+      "stages": [
+        "change",
+        "release"
+      ],
+      "purpose": "Handset pair/SMS/voice/inbound and webhook outbox workflows.",
+      "reason": ""
+    },
+    {
+      "id": "accessibility",
+      "category": "accessibility",
+      "status": "not_applicable",
+      "command": [],
+      "cwd": ".",
+      "timeout_seconds": 600,
+      "stages": [
+        "change",
+        "release"
+      ],
+      "purpose": "",
+      "reason": "No automated a11y runner configured; portal uses semantic labels and skip-link manually."
+    }
+  ],
+  "review_file": ".engineering/review.json"
+}

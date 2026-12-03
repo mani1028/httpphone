@@ -1,0 +1,900 @@
+import asyncio
+import fcntl
+import hmac
+import logging
+import re
+import time
+from contextlib import asynccontextmanager
+from json import loads
+from pathlib import Path
+from typing import Annotated, Literal
+
+import httpx
+from fastapi import Depends, FastAPI, Header, Query, Request, Response
+from fastapi import Path as PathParam
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from . import accounts, business, handset, signin, voiceagents, webcall
+from .config import Settings
+from .providers import Providers
+from .store import ACTIVE, FINAL, KEEP, MAX_LIMIT_PER_MINUTE, Actor, Problem, Store
+from .throttle import Throttle
+
+security_log = logging.getLogger("httpphone.security")
+
+Channel = Literal["sms", "voice", "whatsapp"]
+Phone = Annotated[str, Field(pattern=r"^\+[1-9][0-9]{7,14}$")]
+bearer = HTTPBearer(auto_error=False)
+
+
+# Phone ids are random uuid4 hex strings (32 characters).
+PHONE_ID_PATTERN = r"^[0-9a-f]{32}$"
+
+class Input(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class SMS(Input):
+    """Outbound SMS or WhatsApp text."""
+    channel: Literal["sms", "whatsapp"] = "sms"
+    recipient: Phone
+    text: str = Field(min_length=1, max_length=1200)
+    provider: Literal["simulator", "android", "handset"] = "simulator"
+    sim_slot: int | None = Field(default=None, ge=1, le=2)
+    ttl: int = Field(default=300, ge=30, le=86400)
+    device: str | None = Field(default=None, pattern=PHONE_ID_PATTERN)  # provider handset: send from this phone only
+
+
+class Call(Input):
+    recipient: Phone
+    agent: str = Field(default="", max_length=100, pattern=r"^[a-zA-Z0-9._-]*$")
+    text: str = Field(default="", max_length=600)
+    provider: Literal["simulator", "handset", "web"] = "simulator"
+    sim_slot: int | None = Field(default=None, ge=1, le=2)
+    ttl: int = Field(default=60, ge=30, le=300)
+    device: str | None = Field(default=None, pattern=PHONE_ID_PATTERN)  # provider handset: call from this phone only
+    invite: bool = False  # web calls only: text the join link to the recipient through the paired phone
+
+
+class Consent(Input):
+    recipient: Phone
+    channel: Channel
+    evidence: str = Field(default="", max_length=400)
+
+
+class Preferences(Input):
+    sms: bool
+    voice: bool
+    whatsapp: bool = True
+    limit_per_minute: int | None = Field(default=None, ge=1, le=MAX_LIMIT_PER_MINUTE)
+
+
+class WhatsAppMessage(Input):
+    recipient: Phone
+    text: str = Field(min_length=1, max_length=1000)
+    provider: Literal["simulator", "handset"] = "simulator"
+    ttl: int = Field(default=300, ge=30, le=86400)
+    device: str | None = Field(default=None, pattern=PHONE_ID_PATTERN)  # provider handset: send from this phone only
+
+
+class AndroidPayload(BaseModel):
+    messageId: str = Field(min_length=1, max_length=128)
+    recipient: str | None = Field(default=None, max_length=80)
+    sender: str | None = Field(default=None, max_length=80)
+    message: str | None = Field(default=None, max_length=12000)
+    receivedAt: str | None = Field(default=None, max_length=80)
+
+
+class AndroidEvent(BaseModel):
+    id: str = Field(min_length=1, max_length=128)
+    deviceId: str = Field(min_length=1, max_length=128)
+    event: Literal["sms:received", "sms:sent", "sms:delivered", "sms:failed"]
+    payload: AndroidPayload
+
+
+class Key(Input):
+    name: str = Field(min_length=1, max_length=60)
+    scope: Literal["admin", "read", "dispatch", "otp", "marketing", "optout"]
+    device: str | None = Field(default=None, pattern=PHONE_ID_PATTERN)
+
+
+HANDSET_PROVIDERS = frozenset({"handset", "handset_whatsapp"})
+
+
+def apply_key_device(request: Request, provider: str, device: str | None) -> str | None:
+    """When an API key is tied to one phone, handset jobs must use that phone; cloud jobs must not set device."""
+    bound = getattr(request.state, "key_device", "") or ""
+    if not bound:
+        return device
+    if provider in HANDSET_PROVIDERS:
+        if device and device != bound:
+            raise Problem(403, "This API key is tied to a different phone")
+        return bound
+    if device:
+        raise Problem(403, "This API key is tied to one phone and cannot set device on cloud routes")
+    return device
+
+
+class PhonePair(Input):
+    code: str = Field(pattern=r"^\d{6,8}$")
+    name: str = Field(min_length=1, max_length=70)
+    channels: list[Literal["sms", "voice", "whatsapp"]] | None = Field(default=None, min_length=1, max_length=3)
+
+
+class PhonePull(Input):
+    channels: list[Literal["sms", "voice", "whatsapp"]] | None = Field(default=None, max_length=3)
+
+
+class PairingCode(Input):
+    phone_label: str = Field(default="", max_length=70)
+    sms: bool | None = None
+    voice: bool | None = None
+    whatsapp: bool | None = None
+    webhook_url: str | None = Field(default=None, max_length=500)
+    webhook_secret: str | None = Field(default=None, max_length=256)
+
+
+class DeviceChannels(Input):
+    sms: bool
+    voice: bool
+    whatsapp: bool
+
+
+class PhoneLimit(Input):
+    limit_per_minute: int = Field(ge=1, le=handset.SMS_PHONE_CEILING)
+
+
+class PhoneResult(Input):
+    status: Literal["sent", "failed", "delivered", "ringing", "answered", "completed"]
+    reason: Literal["sms_limit", "radio_off", "no_service", "invalid_message", "generic_failure", "permission",
+                    "sim_unavailable", "delivery_failed", "message_too_long", "dial_failed",
+                    "whatsapp_missing", "whatsapp_access_off", "not_on_whatsapp", "whatsapp_timeout",
+                    "whatsapp_unconfirmed", "whatsapp_screen_locked"] | None = None
+
+
+class PhoneActivity(Input):
+    channel: Literal["sms", "voice", "whatsapp"]
+    status: str = Field(default="", max_length=24)
+    recipient: str = Field(default="", max_length=16, pattern=r"^[+0-9]*$")
+    since: float | None = Field(default=None, ge=0, le=4102444800, allow_inf_nan=False)
+    limit: int = Field(default=20, ge=1, le=50)
+    offset: int = Field(default=0, ge=0, le=10000)
+
+
+class HandsetInbound(Input):
+    id: str = Field(min_length=8, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+    sender: str = Field(min_length=1, max_length=80)
+    message: str = Field(default="", max_length=12000)
+    received_at: str = Field(default="", max_length=80)
+
+
+class WebhookSettings(Input):
+    url: str = Field(min_length=12, max_length=500)
+    secret: str = Field(min_length=32, max_length=256)
+    enabled: bool = True
+
+
+class OTPStart(Input):
+    recipient: Phone
+    purpose: str = Field(min_length=1, max_length=60, pattern=r"^[A-Za-z0-9._-]+$")
+    provider: Literal["simulator", "handset_whatsapp"] = "simulator"
+    device: str | None = Field(default=None, pattern=PHONE_ID_PATTERN)
+
+
+class OTPVerify(Input):
+    code: str = Field(pattern=r"^[0-9]{6}$")
+
+
+class Marketing(Input):
+    recipient: Phone
+    channel: Channel
+    allowed: bool
+    evidence: str = Field(min_length=1, max_length=400)
+
+
+class OptOut(Input):
+    recipient: Phone
+    channel: Channel
+    evidence: str = Field(min_length=1, max_length=400)
+
+
+class Campaign(Input):
+    name: str = Field(min_length=1, max_length=80)
+    channel: Channel
+    provider: Literal["simulator"] = "simulator"
+    text: str = Field(default="", max_length=1200)
+    recipients: list[Phone] = Field(min_length=1, max_length=business.CAMPAIGN_CAP)
+
+
+def client_address(request: Request) -> str:
+    """The caller's address. Forwarding headers count only for the proxy hops listed in HTTPPHONE_TRUST_PROXY."""
+    hops = request.app.state.store.settings.trust_proxy
+    if hops:
+        parts = [part.strip() for part in request.headers.get("x-forwarded-for", "").split(",") if part.strip()]
+        if len(parts) >= hops:
+            return re.sub(r"[^0-9A-Fa-f:.]", "", parts[-hops])[:45] or "unknown"
+    return request.client.host if request.client else "unknown"
+
+
+def uses_https(request: Request) -> bool:
+    if request.app.state.store.settings.trust_proxy:
+        return request.headers.get("x-forwarded-proto", "").split(",")[-1].strip().lower() == "https"
+    return request.url.scheme == "https"
+
+
+def actor(request: Request) -> Actor:
+    return Actor(getattr(request.state, "actor", "anonymous"), client_address(request))
+
+
+def identity(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+):
+    if credentials is None:
+        # No Bearer key: the portal's cookie session (a signed-in administrator account) is the credential.
+        session = signin.session_from_request(request, uses_https)
+        if session:
+            request.state.actor = f"user:{session['username']}"
+            request.state.key_device = ""
+            return session["workspace"], "admin"
+    workspace, scope, who, device = request.app.state.store.authenticate_actor(
+        credentials.credentials if credentials else ""
+    )
+    request.state.actor = who
+    request.state.key_device = device
+    return workspace, scope
+
+
+def permit(required):
+    def dependency(user=Depends(identity)):
+        workspace, scope = user
+        if scope not in ({"admin", "read", "dispatch"} if required == "read" else {"admin", required}):
+            raise Problem(403, "The key does not have the required scope")
+        return workspace
+    return dependency
+
+
+def create_app(settings=None, transport=None):
+    @asynccontextmanager
+    async def lifespan(app):
+        settings_ = settings or Settings.load()
+        with open(settings_.db + ".lock", "a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise RuntimeError("Run a single gateway process per database") from error
+            store = app.state.store = Store(settings_)
+            store.initialize()
+            app.state.web_calls = webcall.WebCalls(store)
+            if not store.vault.enabled:
+                security_log.warning("HTTPPHONE_DATA_KEY is not set: webhook secrets and message text are stored unencrypted")
+            setup = accounts.ensure_setup_code(store)
+            if setup:
+                security_log.warning(
+                    "Account setup code: %s\nOpen the portal and paste this code into Setup code to create the first account. "
+                    "Keep this log private. The code stops working once the first account exists.", accounts.read_setup_code(store))
+            if not settings_.require_https:
+                security_log.warning("HTTPPHONE_REQUIRE_HTTPS is not set: run behind a TLS proxy and enable it in production")
+            wake = app.state.wake = {channel: asyncio.Event() for channel in ("sms", "voice", "whatsapp")}
+            async with httpx.AsyncClient(transport=transport, timeout=6, trust_env=False) as client:
+                providers = app.state.providers = Providers(store, client)
+                providers.web_calls = app.state.web_calls
+                tasks = [asyncio.create_task(providers.drain(channel, event), name=channel)
+                         for channel, event in wake.items()]
+                tasks.append(asyncio.create_task(providers.maintenance(), name="maintenance"))
+                tasks.append(asyncio.create_task(providers.webhook_worker(), name="webhooks"))
+                app.state.tasks = tasks
+                try:
+                    yield
+                finally:
+                    for task in tasks:
+                        task.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
+
+    app = FastAPI(title="HTTPPhone", version="0.2.0", lifespan=lifespan)
+    app.state.throttle = Throttle()
+    app.state.challenges = accounts.Challenges()
+    signin.mount(app, client_address, uses_https, permit)
+    webcall.mount(app, client_address, uses_https)
+
+    @app.middleware("http")
+    async def no_store(request, call_next):
+        secure = uses_https(request)
+        if request.app.state.store.settings.require_https and not secure and request.url.path != "/health":
+            return JSONResponse({"detail": "HTTPS is required. Use the https:// address."}, status_code=400,
+                                headers={"Cache-Control": "no-store"})
+        response = await call_next(request)
+        if secure:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        if request.url.path.startswith("/v1/"):
+            response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Frame-Options"] = "DENY"
+        if request.url.path == "/":
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+            )
+        return response
+
+    @app.exception_handler(Problem)
+    async def gateway_error(request, error):
+        if error.status == 401:
+            address = client_address(request)
+            if request.url.path == "/v1/handset/pair":
+                request.app.state.throttle.pair_failed(address)
+                security_log.warning("Failed phone pairing attempt from %s", address)
+            elif (blocked := request.app.state.throttle.credential_failed(address)):
+                security_log.warning("Repeated rejected credentials from %s", address)
+                error = blocked
+        headers = {"WWW-Authenticate": "Bearer"} if error.status == 401 else (
+            {"Retry-After": "1"} if error.status == 503 else None)
+        if error.headers:
+            headers = {**(headers or {}), **error.headers}
+        return JSONResponse({"detail": error.detail}, status_code=error.status, headers=headers)
+
+    def bad_signature(request, detail):
+        """403 for a bad webhook signature; 429 once an address keeps sending them."""
+        address = client_address(request)
+        blocked = app.state.throttle.signature_failed(address)
+        security_log.warning("Rejected webhook signature from %s on %s", address, request.url.path)
+        return blocked or Problem(403, detail)
+
+    @app.get("/health")
+    def health(request: Request):
+        if any(task.done() for task in request.app.state.tasks):
+            raise Problem(503, "A gateway worker is unavailable")
+        return {"status": "ok"}
+
+    def visible_phones(request, workspace):
+        data = handset.status(request.app.state.store, workspace)
+        bound = getattr(request.state, "key_device", "") or ""
+        if bound:
+            data["phones"] = [phone for phone in data["phones"] if phone["id"] == bound]
+            if not data["phones"]:
+                raise Problem(403, "This key is not allowed to view this workspace's phones")
+            data["paired"] = True
+            data["online"] = data["phones"][0]["online"]
+            data["name"] = data["phones"][0]["name"]
+        return data
+
+    @app.get("/v1/status")
+    def status(request: Request, user=Depends(identity)):
+        workspace, scope = user
+        store = request.app.state.store
+        providers = request.app.state.providers
+        return {
+            "workspace": workspace, "scope": scope,
+            "key_device": getattr(request.state, "key_device", "") or "",
+            "services": store.preferences(workspace),
+            "providers": {provider: providers.available(workspace, provider)
+                          for provider in ("android", "handset", "web", "simulator")},
+            "web_agents": list(request.app.state.web_calls.agents),
+            "capabilities": {
+                "web_invite": bool(store.settings.public_url) and handset.status(store, workspace)["paired"],
+            },
+            "android_events_enabled": providers.available(workspace, "android") and bool(store.settings.android_webhook_secret),
+            "limit_per_minute": store.rate_limit(workspace),
+            "limit_default": store.settings.max_per_minute,
+            "limit_max": MAX_LIMIT_PER_MINUTE,
+            "limit_used": store.rate_usage_now(workspace),
+            "phone_sms_per_minute": handset.phone_sms_per_minute(store, workspace),
+            "phone_sms_ceiling": handset.SMS_PHONE_CEILING,
+            "webhook_enabled": store.webhook_enabled(workspace),
+            "platform_cloud": store.settings.cloud_routes_for(workspace),
+            "routing_profile": (
+                "handset_and_platform" if store.settings.cloud_routes_for(workspace)
+                and store.settings.android
+                else "handset_primary"
+            ),
+        }
+
+    @app.get("/v1/metrics")
+    def metrics(request: Request, workspace=Depends(permit("read"))):
+        return {"window_seconds": 86400, "activity": request.app.state.store.metrics(workspace)}
+
+    @app.put("/v1/settings")
+    def preferences(request: Request, payload: Preferences, workspace=Depends(permit("admin"))):
+        limit = payload.limit_per_minute if "limit_per_minute" in payload.model_fields_set else KEEP
+        return request.app.state.store.set_preferences(
+            workspace, payload.sms, payload.voice, payload.whatsapp, limit, actor(request))
+
+    @app.get("/v1/webhooks")
+    def get_webhook(request: Request, workspace=Depends(permit("admin"))):
+        return request.app.state.store.webhook_config(workspace)
+
+    @app.put("/v1/webhooks")
+    def put_webhook(request: Request, payload: WebhookSettings, workspace=Depends(permit("admin"))):
+        return request.app.state.store.set_webhook(workspace, payload.url, payload.secret, payload.enabled, actor(request))
+
+    @app.delete("/v1/webhooks", status_code=204)
+    def delete_webhook(request: Request, workspace=Depends(permit("admin"))):
+        request.app.state.store.clear_webhook(workspace, actor(request))
+
+    @app.put("/v1/handset/{device_id}/webhook")
+    def put_device_webhook(request: Request, device_id: str, payload: WebhookSettings, workspace=Depends(permit("admin"))):
+        request.app.state.store.set_device_webhook(
+            workspace, device_id, payload.url, payload.secret, payload.enabled, actor(request))
+        return request.app.state.store.webhook_config(workspace)
+
+    @app.delete("/v1/handset/{device_id}/webhook", status_code=204)
+    def delete_device_webhook(request: Request, device_id: str, workspace=Depends(permit("admin"))):
+        request.app.state.store.clear_device_webhook(workspace, device_id, actor(request))
+
+    @app.get("/v1/consent")
+    def list_consent(request: Request, limit: int = Query(20, ge=1, le=100),
+                     offset: int = Query(0, ge=0, le=10000), workspace=Depends(permit("admin"))):
+        return request.app.state.store.consents(workspace, limit, offset)
+
+    @app.put("/v1/consent", status_code=204)
+    def consent(request: Request, payload: Consent, workspace=Depends(permit("admin"))):
+        request.app.state.store.consent(workspace, payload.recipient, payload.channel, payload.evidence, actor(request))
+
+    @app.get("/v1/audit")
+    def audit_log(request: Request, limit: int = Query(50, ge=1, le=200),
+                  offset: int = Query(0, ge=0, le=10000), workspace=Depends(permit("admin"))):
+        """Who changed keys, settings, webhooks, consent, pairing and erasures, newest first."""
+        return request.app.state.store.audit_log(workspace, limit, offset)
+
+    @app.delete("/v1/recipients/{recipient}")
+    def erase_recipient(request: Request, recipient: Annotated[str, PathParam(pattern=r"^\+?[1-9][0-9]{7,14}$")],
+                        workspace=Depends(permit("admin"))):
+        """Erase everything held about one phone number (messages, calls, consent, received texts)."""
+        number = recipient if recipient.startswith("+") else "+" + recipient
+        return request.app.state.store.erase_recipient(workspace, number, actor(request))
+
+    @app.get("/v1/api-keys")
+    def keys(request: Request, workspace=Depends(permit("admin"))):
+        return request.app.state.store.keys(workspace)
+
+    @app.post("/v1/api-keys", status_code=201)
+    def add_key(request: Request, payload: Key, workspace=Depends(permit("admin"))):
+        return request.app.state.store.add_key(
+            workspace, payload.name, payload.scope, payload.device or "", actor(request))
+
+    @app.put("/v1/api-keys/{key_id}")
+    def update_key(request: Request, key_id: str, payload: Key, workspace=Depends(permit("admin"))):
+        return request.app.state.store.update_key(
+            workspace, key_id, payload.name, payload.scope, payload.device or "", actor(request))
+
+    @app.post("/v1/api-keys/{key_id}/reveal")
+    def reveal_key(request: Request, key_id: str, workspace=Depends(permit("admin"))):
+        return request.app.state.store.reveal_key(workspace, key_id, actor(request))
+
+    @app.post("/v1/api-keys/{key_id}/rotate")
+    def rotate_key(request: Request, key_id: str, workspace=Depends(permit("admin"))):
+        return request.app.state.store.rotate_key(workspace, key_id, actor(request))
+
+    @app.delete("/v1/api-keys/{key_id}", status_code=204)
+    def revoke_key(request: Request, key_id: str, workspace=Depends(permit("admin"))):
+        request.app.state.store.revoke_key(workspace, key_id, actor(request))
+
+    async def submit(request, workspace, channel, payload, idem):
+        providers = request.app.state.providers
+        device = apply_key_device(request, payload.provider, getattr(payload, "device", None))
+        if device != getattr(payload, "device", None):
+            payload = payload.model_copy(update={"device": device})
+        if payload.provider == "handset":
+            if not (await asyncio.to_thread(handset.status, request.app.state.store, workspace))["paired"]:
+                raise Problem(409, "Pair an Android phone first")
+        if getattr(payload, "device", None):
+            if payload.provider != "handset":
+                raise Problem(422, "Choose a phone only when provider is handset")
+            if not await asyncio.to_thread(handset.phone_exists, request.app.state.store, workspace, payload.device):
+                raise Problem(404, "Phone not found in this workspace")
+        elif not providers.available(workspace, payload.provider):
+            raise Problem(409, "Provider is not configured for this workspace")
+        if idem.startswith("campaign:"):
+            raise Problem(422, "Reserved idempotency key prefix")
+        if isinstance(payload, SMS):
+            channel = payload.channel
+            if channel == "whatsapp":
+                if payload.provider not in {"simulator", "handset"}:
+                    raise Problem(422, "WhatsApp accepts provider handset or simulator")
+                if payload.provider == "handset" and payload.text and len(payload.text) > 1000:
+                    raise Problem(422, "Phone WhatsApp messages are limited to 1000 characters")
+                if payload.sim_slot:
+                    raise Problem(422, "WhatsApp does not use a SIM slot")
+        if channel == "voice" and payload.agent and payload.text:
+            raise Problem(422, "Choose a spoken message or an AI agent")
+        if payload.provider == "handset" and channel == "voice" and payload.agent:
+            raise Problem(422, "Handset dial does not support AI agents")
+        if getattr(payload, "invite", False) and payload.provider != "web":
+            raise Problem(422, "Invitations apply to web calls only")
+        if payload.provider == "web":
+            registry = request.app.state.web_calls.agents
+            if payload.text:
+                raise Problem(422, "Web calls talk to an agent; spoken text is not supported")
+            agent = payload.agent or voiceagents.default_agent(providers.settings)
+            if agent not in registry:
+                raise Problem(422, f"Unknown or unconfigured agent. Available: {', '.join(sorted(registry))}")
+            payload = payload.model_copy(update={"agent": agent})
+            if payload.invite and not (
+                providers.settings.public_url and (await asyncio.to_thread(handset.status, request.app.state.store, workspace))["paired"]
+            ):
+                raise Problem(409, "Inviting by SMS needs a paired phone and HTTPPHONE_PUBLIC_URL")
+        if payload.provider == "handset" and channel == "voice" and payload.text:
+            raise Problem(422, "Handset dial does not support spoken text")
+        if payload.provider == "handset" and getattr(payload, "device", None):
+            if not await asyncio.to_thread(
+                handset.device_allows_channel, request.app.state.store, workspace, payload.device, channel,
+            ):
+                raise Problem(409, "This channel is not enabled for that phone")
+        job = await asyncio.to_thread(request.app.state.store.submit, workspace, channel, payload.model_dump(), idem)
+        request.app.state.wake[channel].set()
+        return job
+
+    Idempotency = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128,
+                                        pattern=r"^[A-Za-z0-9._:-]+$")]
+
+    @app.post("/v1/messages", status_code=202)
+    async def send(request: Request, payload: SMS, idem: Idempotency, workspace=Depends(permit("dispatch"))):
+        """Send SMS or WhatsApp. Use channel sms|whatsapp and matching provider (default channel sms)."""
+        return await submit(request, workspace, payload.channel, payload, idem)
+
+    @app.post("/v1/whatsapp/messages", status_code=202)
+    async def whatsapp_send(request: Request, payload: WhatsAppMessage, idem: Idempotency, workspace=Depends(permit("dispatch"))):
+        """Alias for POST /v1/messages with channel whatsapp (same fields)."""
+        body = payload.model_dump()
+        return await send(request, SMS(channel="whatsapp", **body), idem, workspace)
+
+    def join_link(request, job):
+        """The one-time join link of a web call that can still be joined. Only dispatch/admin callers get it."""
+        if job["provider"] != "web" or job["status"] not in {"queued", "dispatching", "provider_accepted", "ringing"}:
+            return job
+        base = request.app.state.store.settings.public_url or f"{'https' if uses_https(request) else request.url.scheme}://{request.headers.get('host', '')}"
+        return {**job, "join_url": webcall.join_url(base, request.app.state.web_calls.token(job["id"]))}
+
+    @app.post("/v1/calls", status_code=202)
+    async def call(request: Request, payload: Call, idem: Idempotency, workspace=Depends(permit("dispatch"))):
+        return join_link(request, await submit(request, workspace, "voice", payload, idem))
+
+    @app.post("/v1/otp", status_code=202)
+    async def create_otp(request: Request, payload: OTPStart, idem: Idempotency, workspace=Depends(permit("otp"))):
+        if idem.startswith("campaign:"):
+            raise Problem(422, "Invalid idempotency key")
+        if payload.provider == "handset_whatsapp" and not (
+            await asyncio.to_thread(handset.status, request.app.state.store, workspace)
+        )["paired"]:
+            raise Problem(409, "Pair an Android phone first")
+        device = apply_key_device(request, payload.provider, payload.device)
+        data = payload.model_dump()
+        if device:
+            if payload.provider == "handset_whatsapp" and not await asyncio.to_thread(
+                handset.phone_exists, request.app.state.store, workspace, device
+            ):
+                raise Problem(404, "Phone not found in this workspace")
+            data["device"] = device
+        result = await asyncio.to_thread(business.otp_create, request.app.state.store, workspace, data, idem)
+        channel = "whatsapp" if payload.provider == "handset_whatsapp" else "sms"
+        request.app.state.wake[channel].set()
+        return result
+
+    @app.get("/v1/otp/{challenge}")
+    def get_otp(request: Request, challenge: str, workspace=Depends(permit("otp"))):
+        with request.app.state.store.connection() as db:
+            return business.otp_public(db, workspace, challenge)
+
+    @app.post("/v1/otp/{challenge}/verify")
+    def verify_otp(request: Request, challenge: str, payload: OTPVerify, workspace=Depends(permit("otp"))):
+        return business.otp_verify(request.app.state.store, workspace, challenge, payload.code)
+
+    @app.put("/v1/marketing-consent", status_code=204)
+    def marketing(request: Request, payload: Marketing, workspace=Depends(permit("marketing"))):
+        business.save_marketing(request.app.state.store, workspace, payload.model_dump(), actor(request))
+
+    @app.put("/v1/marketing-opt-out", status_code=204)
+    def marketing_opt_out(request: Request, payload: OptOut, workspace=Depends(permit("optout"))):
+        business.save_marketing(request.app.state.store, workspace, {**payload.model_dump(), "allowed": False}, actor(request))
+
+    @app.get("/v1/marketing-consent")
+    def marketing_list(request: Request, limit: int = Query(20, ge=1, le=100),
+                       offset: int = Query(0, ge=0, le=10000), workspace=Depends(permit("marketing"))):
+        return business.list_marketing(request.app.state.store, workspace, limit, offset)
+
+    @app.post("/v1/campaigns", status_code=201)
+    def create_campaign(request: Request, payload: Campaign, workspace=Depends(permit("marketing"))):
+        if not payload.text:
+            raise Problem(422, "Campaign text is required")
+        return business.campaign_create(request.app.state.store, workspace, payload.model_dump())
+
+    @app.get("/v1/campaigns")
+    def list_campaigns(request: Request, limit: int = Query(20, ge=1, le=50),
+                       offset: int = Query(0, ge=0, le=10000), workspace=Depends(permit("marketing"))):
+        return business.campaign_list(request.app.state.store, workspace, limit, offset)
+
+    @app.get("/v1/campaigns/{campaign}")
+    def get_campaign(request: Request, campaign: str, workspace=Depends(permit("marketing"))):
+        with request.app.state.store.connection() as db:
+            result = business.campaign_view(db, workspace, campaign)
+            result["deliveries"] = [
+                request.app.state.store.public(row) for row in db.execute(
+                    "SELECT * FROM jobs WHERE workspace=? AND campaign_id=? ORDER BY not_before,id", (workspace, campaign)
+                )
+            ]
+            return result
+
+    @app.post("/v1/campaigns/{campaign}/launch", status_code=202)
+    async def launch_campaign(request: Request, campaign: str, workspace=Depends(permit("marketing"))):
+        store = request.app.state.store
+        with store.connection() as db:
+            record = business.campaign_row(db, workspace, campaign)
+        if record["provider"] != "simulator":
+            raise Problem(409, "Promotional route is not configured")
+        result = await asyncio.to_thread(business.campaign_launch, store, workspace, campaign)
+        request.app.state.wake[record["channel"]].set()
+        return result
+
+    @app.post("/v1/campaigns/{campaign}/stop")
+    def stop_campaign(request: Request, campaign: str, workspace=Depends(permit("marketing"))):
+        return business.campaign_cancel(request.app.state.store, workspace, campaign)
+
+    @app.get("/v1/handset")
+    def handset_status(request: Request, workspace=Depends(permit("read"))):
+        return visible_phones(request, workspace)
+
+    @app.get("/v1/handset/activity")
+    def handset_activity_log(request: Request, response: Response,
+                             channel: Literal["", "sms", "voice", "whatsapp"] = "",
+                             device: str | None = Query(None, pattern=PHONE_ID_PATTERN),
+                             limit: int = Query(30, ge=1, le=100),
+                             offset: int = Query(0, ge=0, le=10000),
+                             recipient: str = Query("", max_length=16, pattern=r"^[+0-9]*$"),
+                             status: str = Query("", max_length=24),
+                             since: float | None = Query(None, ge=0, le=4102444800, allow_inf_nan=False),
+                             until: float | None = Query(None, ge=0, le=4102444800, allow_inf_nan=False),
+                             workspace=Depends(permit("read"))):
+        if status and status not in ACTIVE | FINAL:
+            raise Problem(422, "Unknown activity status")
+        if since is not None and until is not None and since > until:
+            raise Problem(422, "since must not be after until")
+        bound = getattr(request.state, "key_device", "") or ""
+        if bound:
+            if device and device != bound:
+                raise Problem(403, "This key is limited to one phone")
+            device = bound
+        if device and not handset.phone_exists(request.app.state.store, workspace, device):
+            raise Problem(404, "Phone not found")
+        store = request.app.state.store
+        device_arg = device or ""
+        rows = store.handset_activity(
+            workspace, limit, offset, channel, device_arg, recipient, status, since, until,
+        )
+        response.headers["X-Total-Count"] = str(
+            store.handset_activity_total(workspace, channel, device_arg, recipient, status, since, until))
+        return rows
+
+    @app.get("/v1/handset/{device_id}")
+    def handset_detail(request: Request, device_id: str, workspace=Depends(permit("read"))):
+        bound = getattr(request.state, "key_device", "") or ""
+        if bound and bound != device_id:
+            raise Problem(403, "This key is limited to one phone")
+        return handset.phone_detail(request.app.state.store, workspace, device_id)
+
+    @app.post("/v1/handset/pairing-code")
+    def handset_code(request: Request, payload: PairingCode | None = None, workspace=Depends(permit("admin"))):
+        body = payload or PairingCode()
+        return handset.create_pair(
+            request.app.state.store, workspace, actor(request), body.sms, body.voice, body.whatsapp,
+            body.webhook_url or "", body.webhook_secret or "", body.phone_label)
+
+    @app.post("/v1/handset/{device_id}/reconnect-code")
+    def handset_reconnect_code(request: Request, device_id: str = PathParam(pattern=PHONE_ID_PATTERN),
+                               workspace=Depends(permit("admin"))):
+        return handset.create_pair(request.app.state.store, workspace, actor(request), replacement_for=device_id)
+
+    @app.delete("/v1/handset/pairing-code/{device_id}", status_code=204)
+    def handset_cancel_code(request: Request, device_id: str = PathParam(pattern=PHONE_ID_PATTERN),
+                            workspace=Depends(permit("admin"))):
+        handset.cancel_pair(request.app.state.store, workspace, device_id, actor(request))
+
+    @app.put("/v1/handset/{device_id}/channels")
+    def handset_channels(request: Request, device_id: str, payload: DeviceChannels, workspace=Depends(permit("admin"))):
+        if not (payload.sms or payload.voice or payload.whatsapp):
+            raise Problem(422, "Enable at least one channel on this phone")
+        return handset.set_device_channels(
+            request.app.state.store, workspace, device_id, payload.sms, payload.voice, payload.whatsapp, actor(request))
+
+    @app.delete("/v1/handset", status_code=204)
+    def handset_unlink(request: Request, workspace=Depends(permit("admin"))):
+        """Remove every phone in the workspace."""
+        handset.unlink(request.app.state.store, workspace, actor(request))
+
+    @app.delete("/v1/handset/{device_id}", status_code=204)
+    def handset_remove(request: Request, device_id: str, workspace=Depends(permit("admin"))):
+        """Remove one phone; other phones keep working."""
+        handset.remove_phone(request.app.state.store, workspace, device_id, actor(request))
+
+    @app.post("/v1/handset/pair")
+    def handset_pair(request: Request, payload: PhonePair):
+        # Refuse every attempt, even one with a valid code, once this address or the gateway has used up its
+        # budget of failed guesses: a short numeric code is only safe if guessing is rate limited.
+        request.app.state.throttle.pair_check(client_address(request))
+        return handset.accept_pair(
+            request.app.state.store, payload.code, payload.name, client_address(request), channels=payload.channels,
+        )
+
+    def phone_token(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]):
+        if not credentials or len(credentials.credentials) > 128:
+            raise Problem(401, "Phone credential required")
+        return credentials.credentials
+
+    @app.post("/v1/handset/pull")
+    def handset_pull(request: Request, payload: PhonePull | None = None, token=Depends(phone_token)):
+        store = request.app.state.store
+        return handset.pull(store, token, payload.channels if payload else None)
+
+    @app.post("/v1/handset/unpair", status_code=204)
+    def handset_unpair_self(request: Request, token=Depends(phone_token)):
+        """The phone removes its own pairing (the app's Reset pairing)."""
+        handset.unpair_self(request.app.state.store, token, client_address(request))
+
+    @app.post("/v1/handset/phones")
+    def handset_phones(request: Request, token=Depends(phone_token)):
+        """The phones in this phone's own workspace, for the app's Bridge screen."""
+        return handset.roster(request.app.state.store, token)
+
+    @app.post("/v1/handset/limit")
+    def handset_limit(request: Request, payload: PhoneLimit, token=Depends(phone_token)):
+        """The phone sets the same per-workspace limit the portal edits, so the two always agree."""
+        return handset.set_limit(request.app.state.store, token, payload.limit_per_minute, client_address(request))
+
+    @app.post("/v1/handset/activity")
+    def handset_activity(request: Request, payload: PhoneActivity, token=Depends(phone_token)):
+        """History for the phone's own Messages, Calls and WhatsApp screens, using the portal's status names."""
+        if payload.status and payload.status not in ACTIVE | FINAL:
+            raise Problem(422, "Unknown activity status")
+        return handset.activity(request.app.state.store, token, payload.channel, payload.status, payload.recipient,
+                                payload.since, payload.limit, payload.offset)
+
+    @app.post("/v1/handset/jobs/{job_id}/result", status_code=204)
+    def handset_result(request: Request, job_id: str, payload: PhoneResult, token=Depends(phone_token)):
+        handset.report(request.app.state.store, token, job_id, payload.status, payload.reason)
+
+    @app.post("/v1/handset/inbound", status_code=204)
+    def handset_inbound(request: Request, payload: HandsetInbound, token=Depends(phone_token)):
+        handset.inbound(request.app.state.store, token, payload.model_dump())
+
+    @app.get("/v1/integrations/android/health")
+    async def android_health(request: Request, workspace=Depends(permit("admin"))):
+        providers = request.app.state.providers
+        if not providers.available(workspace, "android"):
+            raise Problem(409, "Android gateway is not configured")
+        try:
+            return await providers.android_health()
+        except (httpx.HTTPError, ValueError) as error:
+            raise Problem(502, "Could not check the Android gateway. Verify the connection and credentials.") from error
+
+    @app.get("/v1/inbox")
+    async def inbox(request: Request, limit: int = Query(15, ge=1, le=30), workspace=Depends(permit("admin"))):
+        providers = request.app.state.providers
+        if not providers.available(workspace, "android"):
+            raise Problem(409, "Android gateway is not configured")
+        try:
+            return await providers.read_inbox(limit)
+        except (httpx.HTTPError, ValueError) as error:
+            raise Problem(502, "Android inbox unavailable") from error
+
+    @app.get("/v1/inbox/events")
+    def inbox_events(request: Request, response: Response, limit: int = Query(15, ge=1, le=100),
+                     offset: int = Query(0, ge=0, le=10000),
+                     device: str | None = Query(None, pattern=PHONE_ID_PATTERN),
+                     recipient: str = Query("", max_length=16, pattern=r"^[+0-9]*$"),
+                     since: float | None = Query(None, ge=0, le=4102444800, allow_inf_nan=False),
+                     user=Depends(identity)):
+        workspace, scope = user
+        bound = getattr(request.state, "key_device", "") or ""
+        if scope != "admin" and not (bound and scope in {"read", "dispatch"}):
+            raise Problem(403, "Viewing received SMS requires admin access or a key bound to a phone")
+        if bound:
+            if device and device != bound:
+                raise Problem(403, "This key is limited to one phone")
+            device = bound
+        store = request.app.state.store
+        if device and not handset.phone_exists(store, workspace, device):
+            raise Problem(404, "Phone not found")
+        rows, total = store.inbound_handset(workspace, limit, offset, device or "", recipient, since)
+        response.headers["X-Total-Count"] = str(total)
+        return rows
+
+    @app.post("/v1/android/events", status_code=204, include_in_schema=False)
+    async def android_event(request: Request):
+        store = request.app.state.store
+        config = store.settings
+        if not config.android or not config.android_webhook_secret:
+            raise Problem(404, "Android callbacks are unavailable")
+        timestamp = request.headers.get("x-timestamp", "")
+        signature = request.headers.get("x-signature", "")
+        if not re.fullmatch(r"[0-9]{1,12}", timestamp) or abs(time.time() - int(timestamp)) > 300:
+            raise bad_signature(request, "Invalid device timestamp")
+        body = bytearray()
+        async for chunk in request.stream():
+            body.extend(chunk)
+            if len(body) > 65536:
+                raise Problem(413, "Android payload is too large")
+        expected = hmac.digest(config.android_webhook_secret.encode(), body + timestamp.encode(), "sha256").hex()
+        if not re.fullmatch(r"[0-9a-f]{64}", signature) or not hmac.compare_digest(expected, signature):
+            raise bad_signature(request, "Invalid device signature")
+        try:
+            event = AndroidEvent.model_validate_json(bytes(body))
+        except ValidationError as error:
+            raise Problem(422, "Invalid Android event") from error
+        await asyncio.to_thread(store.receive_sms, config.live_workspace, event)
+
+    @app.get("/v1/activity/{channel}")
+    def history(request: Request, response: Response, channel: Channel, limit: int = Query(20, ge=1, le=100),
+                offset: int = Query(0, ge=0, le=10000),
+                recipient: str = Query("", max_length=16, pattern=r"^[+0-9]*$"),
+                status: str = Query("", max_length=24),
+                provider: Literal["", "live", "simulator", "android", "plivo", "msg91", "msg91_whatsapp", "handset", "web"] = "",
+                device: str | None = Query(None, pattern=PHONE_ID_PATTERN),
+                since: float | None = Query(None, ge=0, le=4102444800, allow_inf_nan=False),
+                until: float | None = Query(None, ge=0, le=4102444800, allow_inf_nan=False),
+                workspace=Depends(permit("read"))):
+        if status and status not in ACTIVE | FINAL:
+            raise Problem(422, "Unknown activity status")
+        if since is not None and until is not None and since > until:
+            raise Problem(422, "since must not be after until")
+        bound = getattr(request.state, "key_device", "") or ""
+        if bound:
+            if device and device != bound:
+                raise Problem(403, "This key is limited to one phone")
+            device = bound
+        if device and not handset.phone_exists(request.app.state.store, workspace, device):
+            raise Problem(404, "Phone not found")
+        store = request.app.state.store
+        device_arg = device or ""
+        rows = store.history(workspace, channel, limit, offset, recipient, status, provider, since, until, device_arg)
+        response.headers["X-Total-Count"] = str(
+            store.history_total(workspace, channel, recipient, status, provider, since, until, device_arg))
+        return rows
+
+    @app.get("/v1/activity/{channel}/{job_id}")
+    def timeline(request: Request, channel: Channel, job_id: str, workspace=Depends(permit("read")), user=Depends(identity)):
+        result = request.app.state.store.timeline(workspace, channel, job_id)
+        # Read-only keys never receive the join link: it is a credential for the call.
+        return join_link(request, result) if user[1] in {"admin", "dispatch"} else result
+
+    @app.post("/v1/activity/{channel}/{job_id}/cancel", status_code=204)
+    def cancel(request: Request, channel: Channel, job_id: str, workspace=Depends(permit("dispatch"))):
+        request.app.state.store.cancel(workspace, channel, job_id)
+
+    @app.post("/v1/calls/{job_id}/end", status_code=202)
+    async def end_call(request: Request, job_id: str, workspace=Depends(permit("dispatch"))):
+        job = await asyncio.to_thread(request.app.state.store.get, job_id, workspace, "voice")
+        if job["provider"] == "web":
+            if request.app.state.web_calls.hang_up(job_id, "Ended by API"):
+                return {"status": "hangup_requested"}
+            if not await asyncio.to_thread(request.app.state.store.transition, job_id, "failed", "Cancelled before the person joined"):
+                raise Problem(409, "Call cannot be ended in its current state")
+            return {"status": "ended"}
+        raise Problem(409, "Call cannot be ended in its current state")
+
+    dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    if (dist / "index.html").is_file():
+        app.mount("/assets", StaticFiles(directory=dist / "assets"), name="portal-assets")
+
+        @app.get("/", include_in_schema=False)
+        def portal():
+            return FileResponse(
+                dist / "index.html",
+                headers={"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"},
+            )
+
+        for brand_file in ("favicon.png", "apple-touch-icon.png", "logo.png", "logo-light.png"):
+            if (dist / brand_file).is_file():
+                def brand(name=brand_file):
+                    return FileResponse(dist / name, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+                app.add_api_route(f"/{brand_file}", brand, methods=["GET"], include_in_schema=False)
+        if (dist / "favicon.png").is_file():
+            @app.get("/favicon.ico", include_in_schema=False)
+            def favicon():
+                return FileResponse(dist / "favicon.png", media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+    return app
+
+
+app = create_app()

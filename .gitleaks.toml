@@ -1,0 +1,7 @@
+title = "HTTPPhone"
+
+[allowlist]
+description = "Documentation placeholders and local fixtures"
+paths = [
+  '''(.*?)(\.venv|node_modules|mobile/node_modules|frontend/node_modules|frontend/dist)(/|$)''',
+]

@@ -1,0 +1,3 @@
+<resources>
+    <string name="whatsapp_accessibility_description">Lets HTTPPhone send WhatsApp messages and one-time codes for the gateway. Testing only: WhatsApp may restrict an account that is automated. It reads WhatsApp\'s screen only while a job runs.</string>
+</resources>

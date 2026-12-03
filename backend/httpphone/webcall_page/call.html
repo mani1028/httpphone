@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>HTTPPhone call</title>
+  <link rel="stylesheet" href="/call-assets/call.css">
+</head>
+<body>
+  <main class="card" aria-labelledby="title">
+    <img class="brand" src="/call-assets/logo.png" width="140" height="20" alt="HTTPPhone">
+    <h1 id="title">Voice call</h1>
+    <p id="agent" class="muted"></p>
+
+    <p id="status" class="status" role="status" aria-live="polite">Checking your call link…</p>
+
+    <div class="actions">
+      <button id="join" type="button" hidden>Join call</button>
+      <button id="hangup" type="button" class="danger" hidden>Hang up</button>
+    </div>
+
+    <div id="meters" hidden>
+      <label>You <meter id="you" min="0" max="1" value="0"></meter></label>
+      <label>Agent <meter id="them" min="0" max="1" value="0"></meter></label>
+      <p class="muted"><span id="clock">0:00</span> · <span id="limit"></span></p>
+    </div>
+
+    <ol id="notes" class="notes" aria-label="Call activity"></ol>
+
+    <p class="fine">Your microphone is only used during this call. The gateway relays audio live and does not record it.
+      <span id="disclosure"></span></p>
+  </main>
+  <script src="/call-assets/call.js"></script>
+</body>
+</html>

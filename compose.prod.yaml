@@ -1,0 +1,28 @@
+# Production layout: only Caddy is reachable from the internet and it terminates TLS.
+#   docker compose -f compose.yaml -f compose.prod.yaml up -d --build
+# Needs HTTPPHONE_DOMAIN and the variables listed in .env.example.
+services:
+  gateway:
+    ports: !reset []
+    environment:
+      HTTPPHONE_TRUST_PROXY: "1"
+      HTTPPHONE_REQUIRE_HTTPS: "1"
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      gateway:
+        condition: service_healthy
+    environment:
+      HTTPPHONE_DOMAIN: ${HTTPPHONE_DOMAIN:?Set HTTPPHONE_DOMAIN to your public host name}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+volumes:
+  caddy-data:
+  caddy-config:

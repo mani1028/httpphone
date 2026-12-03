@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "stage": "change",
+  "outcome": "BLOCKED",
+  "timestamp": "2026-12-03T07:01:59.552492+00:00",
+  "blockers": [
+    "Manifest validation, repository inspection, or execution failed."
+  ],
+  "notice": "Previous passing evidence is not valid for this attempted run."
+}

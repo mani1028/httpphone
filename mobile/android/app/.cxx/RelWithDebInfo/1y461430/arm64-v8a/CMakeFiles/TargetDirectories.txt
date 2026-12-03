@@ -1,0 +1,3 @@
+/Users/visys/Desktop/httpsvoice/mobile/android/app/.cxx/RelWithDebInfo/1y461430/arm64-v8a/CMakeFiles/appmodules.dir
+/Users/visys/Desktop/httpsvoice/mobile/android/app/.cxx/RelWithDebInfo/1y461430/arm64-v8a/CMakeFiles/edit_cache.dir
+/Users/visys/Desktop/httpsvoice/mobile/android/app/.cxx/RelWithDebInfo/1y461430/arm64-v8a/CMakeFiles/rebuild_cache.dir

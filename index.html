@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HTTPPhone — SMS and voice API powered by your own Android SIM</title>
+  <meta name="description" content="HTTPPhone turns an Android phone into a programmable SMS and voice gateway. Call one HTTP API from your backend, send from your own SIM, and get signed webhooks back. Self-hosted alternative to cloud SMS and voice APIs like Plivo.">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <!-- GitHub Pages cannot send security headers, so the policy is declared here. Everything is served from this origin. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <!-- Optional for custom domains: https://github.com/OWNER/REPO. On OWNER.github.io it is detected automatically. -->
+  <meta name="repository" content="">
+  <!-- Set android-apk to the published GitHub APK URL, or to latest-release for an asset named HTTPPhone.apk. -->
+  <meta name="android-apk" content="">
+  <!-- Set this to HTTPPhone's public PhonePe Appstore listing URL once published. -->
+  <meta name="android-appstore" content="">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="HTTPPhone — SMS and voice API powered by your own Android SIM">
+  <meta property="og:description" content="One HTTP API, your own SIM, signed webhooks. Pair an Android phone and send SMS or place calls from your backend.">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="assets/favicon.png" type="image/png" sizes="128x128">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="assets/site.css">
+  <script src="assets/site.js" defer></script>
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"SoftwareApplication","name":"HTTPPhone","applicationCategory":"DeveloperApplication","operatingSystem":"Android, Linux","description":"Self-hosted SMS and voice gateway: an HTTP API in front of a paired Android phone, with signed webhooks."}
+  </script>
+</head>
+<body>
+  <svg class="sprite" aria-hidden="true" focusable="false"><defs>
+<symbol id="i-zap" viewBox="0 0 24 24"><path d="M15.914 4a1.5 1.5 0 00-2.474-1.561l-9 9A1.5 1.5 0 005.5 14h4.002a.5.5 0 01.471.666L8.086 20a1.5 1.5 0 002.475 1.56l9-9A1.5 1.5 0 0018.5 10h-3.997a.5.5 0 01-.472-.667z"/></symbol>
+<symbol id="i-smartphone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2" ry="2"/><path d="M12 18h.01"/></symbol>
+<symbol id="i-message-square" viewBox="0 0 24 24"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></symbol>
+<symbol id="i-phone-call" viewBox="0 0 24 24"><path d="M13 2a9 9 0 0 1 9 9"/><path d="M13 6a5 5 0 0 1 5 5"/><path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"/></symbol>
+<symbol id="i-phone-incoming" viewBox="0 0 24 24"><path d="M16 2v6h6"/><path d="m22 2-6 6"/><path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"/></symbol>
+<symbol id="i-webhook" viewBox="0 0 24 24"><path d="M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2"/><path d="m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06"/><path d="m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8"/></symbol>
+<symbol id="i-key-round" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></symbol>
+<symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+<symbol id="i-rotate-cw" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></symbol>
+<symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></symbol>
+<symbol id="i-terminal" viewBox="0 0 24 24"><path d="M12 19h8"/><path d="m4 17 6-6-6-6"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+<symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+<symbol id="i-book-open" viewBox="0 0 24 24"><path d="M12 5v16"/><path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+<symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></symbol>
+<symbol id="i-inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+<symbol id="i-server" viewBox="0 0 24 24"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></symbol>
+<symbol id="i-qr-code" viewBox="0 0 24 24"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></symbol>
+<symbol id="i-flask-conical" viewBox="0 0 24 24"><path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094"/><path d="M8.5 2h7"/></symbol>
+<symbol id="i-layout-dashboard" viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></symbol>
+<symbol id="i-git-branch" viewBox="0 0 24 24"><path d="M15 6a9 9 0 0 0-9 9V3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/></symbol>
+<symbol id="i-list-checks" viewBox="0 0 24 24"><path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/></symbol>
+<symbol id="i-user-check" viewBox="0 0 24 24"><path d="m16 11 2 2 4-4"/><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></symbol>
+<symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+<symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5"/><path d="M15 8V2"/><path d="M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z"/><path d="M9 8V2"/></symbol>
+<symbol id="i-signal" viewBox="0 0 24 24"><path d="M2 20h.01"/><path d="M7 20v-4"/><path d="M12 20v-8"/><path d="M17 20V8"/><path d="M22 4v16"/></symbol>
+<symbol id="i-battery-charging" viewBox="0 0 24 24"><path d="m11 7-3 5h4l-3 5"/><path d="M14.856 6H16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.935"/><path d="M22 14v-4"/><path d="M5.14 18H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2.936"/></symbol>
+<symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="i-house" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-repeat-2" viewBox="0 0 24 24"><path d="m2 9 3-3 3 3"/><path d="M13 18H7a2 2 0 0 1-2-2V6"/><path d="m22 15-3 3-3-3"/><path d="M11 6h6a2 2 0 0 1 2 2v10"/></symbol>
+<symbol id="i-file-text" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+<symbol id="i-external-link" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+  </defs></svg>
+
+  <a class="skip" href="#main">Skip to content</a>
+  <div id="live-region" class="sr-only" role="status" aria-live="polite"></div>
+
+  <header class="site-header" id="top">
+    <div class="wrap bar">
+      <a class="brand" href="#top" aria-label="HTTPPhone, back to top">
+        <img class="wordmark" src="assets/logo.png" width="196" height="28" alt="HTTPPhone">
+      </a>
+      <nav id="nav" class="nav" aria-label="Primary">
+        <a href="#how">How it works</a>
+        <a href="#api">API</a>
+        <a href="#android-downloads">Download app</a>
+        <a href="#docs">Docs</a>
+      </nav>
+      <div class="bar-actions">
+        <a class="btn btn-ghost" data-repo href="#" hidden><svg class="i" aria-hidden="true"><use href="#i-git-branch"/></svg>Repository</a>
+        <a class="btn btn-primary" href="#quickstart">Get started</a>
+        <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav" aria-label="Menu">
+          <svg class="i" width="22" height="22" aria-hidden="true"><use href="#i-menu"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- Hero -->
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="hero-label"><svg class="i" aria-hidden="true"><use href="#i-smartphone"/></svg>Self-hosted SMS and voice API</p>
+          <h1 id="hero-title">Send texts and make calls <em>with your own SIM.</em></h1>
+          <p class="lede">Connect an Android phone to HTTPPhone. Send SMS and place calls from your backend, then get delivery and call updates through signed webhooks.</p>
+          <div class="cta-row">
+            <a class="btn btn-primary btn-lg" href="#quickstart">Get started<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
+            <a class="btn btn-ghost btn-lg" href="#api">Explore the API</a>
+          </div>
+          <p class="hero-note"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Uses your existing SIM plan</p>
+        </div>
+
+        <figure class="stage">
+          <div class="preview">
+            <div class="preview-device">
+              <span class="preview-icon device"><svg class="i" aria-hidden="true"><use href="#i-smartphone"/></svg></span>
+              <div><strong>Android gateway</strong><small>Paired phone · SIM 1</small></div>
+              <span class="badge ok">Online</span>
+            </div>
+            <div class="preview-activity">
+              <div class="preview-heading">
+                <h2>Recent activity</h2>
+                <span>Demo data</span>
+              </div>
+              <ul>
+                <li class="preview-row">
+                  <span class="preview-icon"><svg class="i" aria-hidden="true"><use href="#i-message-square"/></svg></span>
+                  <div><strong>Outbound SMS</strong><small>+1 202 555 0143</small></div>
+                  <span class="badge ok">Delivered</span>
+                </li>
+                <li class="preview-row">
+                  <span class="preview-icon"><svg class="i" aria-hidden="true"><use href="#i-phone-call"/></svg></span>
+                  <div><strong>Outbound call</strong><small>+1 202 555 0178</small></div>
+                  <span class="badge ok">Completed</span>
+                </li>
+                <li class="preview-row">
+                  <span class="preview-icon"><svg class="i" aria-hidden="true"><use href="#i-message-square"/></svg></span>
+                  <div><strong>Outbound SMS</strong><small>+1 202 555 0112</small></div>
+                  <span class="badge info">Queued</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </figure>
+      </div>
+    </section>
+
+    <!-- How it works -->
+    <section class="section" id="how" aria-labelledby="how-title">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="how-title">How it works</h2>
+          <p>Pair up to 10 Android phones per workspace. Choose the sending phone in the portal or pass its device ID in an API request.</p>
+        </div>
+        <ol class="steps">
+          <li class="step"><h3>Pair your phone</h3><p>In the portal, open Phones → Add phone. Enter the server address and 8-digit code in the Android app, then start the gateway.</p></li>
+          <li class="step"><h3>Create an API key</h3><p>Make a <code>dispatch</code> key for your backend. Copy the secret once and keep it on your server.</p></li>
+          <li class="step"><h3>Send from your backend</h3><p><code>POST /v1/messages</code> or <code>/v1/calls</code> with <code>provider: "handset"</code> and an <code>Idempotency-Key</code>.</p></li>
+          <li class="step"><h3>Receive signed webhooks</h3><p>Status events and inbound SMS are POSTed to your HTTPS endpoint with an HMAC signature.</p></li>
+        </ol>
+
+        <div class="flow" role="group" aria-label="Request flow from your backend to the carrier">
+          <div class="node"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-terminal"/></svg></span><b>Your backend</b><small>Any language. Plain HTTPS and JSON.</small></div>
+          <div class="arrow" aria-hidden="true"><svg class="i"><use href="#i-arrow-right"/></svg></div>
+          <div class="node core"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg></span><b>HTTPPhone gateway</b><small>Auth, queue, status, webhooks.</small></div>
+          <div class="arrow" aria-hidden="true"><svg class="i"><use href="#i-arrow-right"/></svg></div>
+          <div class="node"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-smartphone"/></svg></span><b>Android companion</b><small>Pulls jobs, uses your SIM.</small></div>
+          <div class="arrow" aria-hidden="true"><svg class="i"><use href="#i-arrow-right"/></svg></div>
+          <div class="node"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-signal"/></svg></span><b>Carrier network</b><small>SMS and voice leave the SIM.</small></div>
+        </div>
+        <p class="return"><svg class="i" aria-hidden="true"><use href="#i-webhook"/></svg>Status events and inbound SMS flow back to your backend as signed webhooks.</p>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section class="section alt" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="features-title">What you can do</h2>
+        </div>
+        <div class="grid-3">
+          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-message-square"/></svg></span><h3>SMS from your SIM</h3><p>Send multipart messages of up to 1,200 characters per request and choose the SIM slot that sends them.</p></article>
+          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-phone-call"/></svg></span><h3>Outbound calls</h3><p>The phone dials the recipient and reports when the line becomes active and when the call ends.</p></article>
+          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-phone-incoming"/></svg></span><h3>Inbound SMS</h3><p>Messages received on the SIM land in the portal inbox and trigger a signed <code>message.received</code> webhook.</p></article>
+          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-key-round"/></svg></span><h3>Scoped API keys</h3><p>Six scopes from read-only to admin. Keys are hashed in storage, revocable and rotatable from the portal.</p></article>
+          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-webhook"/></svg></span><h3>Signed webhooks</h3><p>HMAC-SHA256 over a timestamp and the raw body. At-least-once delivery with bounded retries and a delivery ID to deduplicate.</p></article>
+          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-rotate-cw"/></svg></span><h3>Safe retries</h3><p>Every send carries an <code>Idempotency-Key</code>. Repeat it and you get the original job. Change the payload and you get a 409.</p></article>
+          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-user-check"/></svg></span><h3>Consent first</h3><p>Recipients are authorised before live traffic is sent, and marketing opt-outs always override earlier opt-ins.</p></article>
+          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg></span><h3>OTP and campaigns</h3><p>Optional extras that use cloud routes, not the paired phone: one-time codes (MSG91, Indian numbers) and opt-in campaigns of up to 100 recipients. Both can be tried in the simulator.</p></article>
+          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-layout-dashboard"/></svg></span><h3>Portal and simulator</h3><p>Logs with filters and paging, key management, phone pairing and webhook setup, plus a simulator so you can build without sending real traffic.</p></article>
+        </div>
+        <p class="routes"><strong>Optional routes:</strong> the paired phone is the default path. When you need them you can also route through the Android Local Server, MSG91 or Plivo, and always name the provider explicitly in the request.</p>
+      </div>
+    </section>
+
+    <!-- API -->
+    <section class="section" id="api" aria-labelledby="api-title">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="api-title">API examples</h2>
+          <p>Authenticate with a Bearer key, name the provider and send. Interactive OpenAPI docs are served by your gateway at <code>/docs</code>.</p>
+        </div>
+
+        <div class="split">
+          <div class="stack">
+            <div data-tabs>
+              <div class="tablist" role="tablist" aria-label="Send an SMS">
+                <button type="button" role="tab" id="tab-curl" aria-selected="true" aria-controls="panel-curl">cURL</button>
+                <button type="button" role="tab" id="tab-py" aria-selected="false" aria-controls="panel-py" tabindex="-1">Python</button>
+                <button type="button" role="tab" id="tab-node" aria-selected="false" aria-controls="panel-node" tabindex="-1">Node.js</button>
+              </div>
+              <div role="tabpanel" id="panel-curl" aria-labelledby="tab-curl" tabindex="0">
+                <div class="code">
+                  <div class="code-head"><span>send-sms.sh</span><button type="button" class="copy" data-copy="code-curl"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div>
+                  <pre><code id="code-curl"><span class="c"># Send an SMS through your paired phone</span>
+curl -sS "$HTTPPHONE_API_BASE_URL/v1/messages" \
+  -H "Authorization: Bearer $HTTPPHONE_API_KEY" \
+  -H "Idempotency-Key: order-582-sms-1" \
+  -H "Content-Type: application/json" \
+  -d '{"provider":"handset","recipient":"+12025550123","text":"Your order is confirmed."}'
+
+<span class="c"># Place a call. The phone dials with its own number</span>
+curl -sS "$HTTPPHONE_API_BASE_URL/v1/calls" \
+  -H "Authorization: Bearer $HTTPPHONE_API_KEY" \
+  -H "Idempotency-Key: order-582-call-1" \
+  -H "Content-Type: application/json" \
+  -d '{"provider":"handset","recipient":"+12025550123"}'</code></pre>
+                </div>
+              </div>
+              <div role="tabpanel" id="panel-py" aria-labelledby="tab-py" tabindex="0" hidden>
+                <div class="code">
+                  <div class="code-head"><span>httpphone.py</span><button type="button" class="copy" data-copy="code-py"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div>
+                  <pre><code id="code-py"><span class="k">import</span> os, requests
+
+BASE = os.environ[<span class="s">"HTTPPHONE_API_BASE_URL"</span>].rstrip(<span class="s">"/"</span>)
+KEY = os.environ[<span class="s">"HTTPPHONE_API_KEY"</span>]
+
+
+<span class="k">def</span> send_sms(recipient: str, text: str, idempotency_key: str) -&gt; dict:
+    response = requests.post(
+        f<span class="s">"{BASE}/v1/messages"</span>,
+        headers={
+            <span class="s">"Authorization"</span>: f<span class="s">"Bearer {KEY}"</span>,
+            <span class="s">"Idempotency-Key"</span>: idempotency_key,  <span class="c"># reuse it when retrying the same action</span>
+        },
+        json={<span class="s">"provider"</span>: <span class="s">"handset"</span>, <span class="s">"recipient"</span>: recipient, <span class="s">"text"</span>: text},
+        timeout=<span class="n">15</span>,
+    )
+    response.raise_for_status()
+    <span class="k">return</span> response.json()  <span class="c"># {"id": "...", "status": "queued", ...}</span>
+
+
+job = send_sms(<span class="s">"+12025550123"</span>, <span class="s">"Your order is confirmed."</span>, <span class="s">"order-582-sms-1"</span>)
+print(job[<span class="s">"id"</span>], job[<span class="s">"status"</span>])</code></pre>
+                </div>
+              </div>
+              <div role="tabpanel" id="panel-node" aria-labelledby="tab-node" tabindex="0" hidden>
+                <div class="code">
+                  <div class="code-head"><span>httpphone.mjs</span><button type="button" class="copy" data-copy="code-node"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div>
+                  <pre><code id="code-node"><span class="k">const</span> base = process.env.HTTPPHONE_API_BASE_URL.replace(<span class="s">/\/$/</span>, <span class="s">""</span>);
+
+<span class="k">export async function</span> sendSms(recipient, text, idempotencyKey) {
+  <span class="k">const</span> res = <span class="k">await</span> fetch(`${base}/v1/messages`, {
+    method: <span class="s">"POST"</span>,
+    headers: {
+      Authorization: `Bearer ${process.env.HTTPPHONE_API_KEY}`,
+      <span class="s">"Idempotency-Key"</span>: idempotencyKey, <span class="c">// reuse it when retrying the same action</span>
+      <span class="s">"Content-Type"</span>: <span class="s">"application/json"</span>,
+    },
+    body: JSON.stringify({ provider: <span class="s">"handset"</span>, recipient, text }),
+  });
+  <span class="k">if</span> (!res.ok) <span class="k">throw new</span> Error(`HTTPPhone ${res.status}: ${<span class="k">await</span> res.text()}`);
+  <span class="k">return</span> res.json(); <span class="c">// { id, status, ... }</span>
+}</code></pre>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <p class="mini-title">Your app's .env</p>
+              <div class="code">
+                <div class="code-head"><span>.env</span><button type="button" class="copy" data-copy="code-env"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div>
+                <pre><code id="code-env">HTTPPHONE_API_BASE_URL=https://your-gateway.example.com
+HTTPPHONE_API_KEY=paste-your-api-key
+HTTPPHONE_PROVIDER=handset
+
+<span class="c"># Only if you use webhooks</span>
+<span class="c"># HTTPPHONE_WEBHOOK_SECRET=paste-the-same-signing-secret</span></code></pre>
+              </div>
+            </div>
+          </div>
+
+          <div class="stack">
+            <div class="table-wrap">
+              <table class="t">
+                <caption>Core endpoints</caption>
+                <thead><tr><th scope="col">Goal</th><th scope="col">Call</th></tr></thead>
+                <tbody>
+                  <tr><td>Send SMS</td><td><code>POST /v1/messages</code></td></tr>
+                  <tr><td>Place call</td><td><code>POST /v1/calls</code></td></tr>
+                  <tr><td>Track a job</td><td><code>GET /v1/activity/{sms|voice}/{id}</code></td></tr>
+                  <tr><td>Cancel a queued job</td><td><code>POST /v1/activity/{channel}/{id}/cancel</code></td></tr>
+                  <tr><td>Configure webhook</td><td><code>PUT /v1/webhooks</code></td></tr>
+                  <tr><td>Pair a phone</td><td><code>POST /v1/handset/pairing-code</code></td></tr>
+                  <tr><td>Gateway status</td><td><code>GET /v1/status</code></td></tr>
+                  <tr><td>24-hour counts</td><td><code>GET /v1/metrics</code></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="table-wrap">
+              <table class="t">
+                <caption>API key scopes</caption>
+                <thead><tr><th scope="col">Scope</th><th scope="col">Allows</th></tr></thead>
+                <tbody>
+                  <tr><td><code>dispatch</code></td><td>Send SMS, place and cancel calls, read activity</td></tr>
+                  <tr><td><code>read</code></td><td>Activity and metrics</td></tr>
+                  <tr><td><code>otp</code></td><td>Issue and verify one-time codes</td></tr>
+                  <tr><td><code>marketing</code></td><td>Consent and campaigns</td></tr>
+                  <tr><td><code>optout</code></td><td>Marketing opt-out only</td></tr>
+                  <tr><td><code>admin</code></td><td>Settings, keys, pairing, webhooks</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="table-wrap">
+              <table class="t">
+                <caption>Coming from Plivo?</caption>
+                <thead><tr><th scope="col">Plivo</th><th scope="col">HTTPPhone</th></tr></thead>
+                <tbody>
+                  <tr><td><code>PLIVO_AUTH_ID</code> + <code>PLIVO_AUTH_TOKEN</code></td><td><code>HTTPPHONE_API_KEY</code></td></tr>
+                  <tr><td>API host</td><td><code>HTTPPHONE_API_BASE_URL</code></td></tr>
+                  <tr><td>Source number or powerpack</td><td>The paired phone. No source setting.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-head" id="webhooks">
+          <h2 class="webhook-title">Webhooks you can trust</h2>
+          <p>Each event is signed with your secret. Verify it on the raw request body, reject stale timestamps and deduplicate by <code>delivery_id</code>. Delivery is at least once, so out-of-order arrivals are possible after retries.</p>
+        </div>
+        <div class="split">
+          <div class="stack">
+            <div>
+              <p class="mini-title">Job status payload</p>
+              <div class="code">
+                <div class="code-head"><span>POST https://your-app.example.com/hooks</span><button type="button" class="copy" data-copy="code-payload"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div>
+                <pre><code id="code-payload"><span class="c">X-Connect-Timestamp: 1767312000</span>
+<span class="c">X-Connect-Signature: sha256=&lt;hex hmac&gt;</span>
+
+{
+  <span class="s">"delivery_id"</span>: <span class="s">"9f3c1a2b:42"</span>,
+  <span class="s">"event_id"</span>: <span class="n">42</span>,
+  <span class="s">"job_id"</span>: <span class="s">"9f3c1a2b"</span>,
+  <span class="s">"workspace"</span>: <span class="s">"acme"</span>,
+  <span class="s">"channel"</span>: <span class="s">"sms"</span>,
+  <span class="s">"provider"</span>: <span class="s">"handset"</span>,
+  <span class="s">"status"</span>: <span class="s">"delivered"</span>,
+  <span class="s">"created"</span>: <span class="n">1767312000</span>
+}</code></pre>
+              </div>
+            </div>
+            <div>
+              <p class="mini-title">Job lifecycle</p>
+              <div class="table-wrap">
+                <table class="t">
+                  <thead><tr><th scope="col">Channel</th><th scope="col">Path</th></tr></thead>
+                  <tbody>
+                    <tr><td>SMS</td><td><div class="status-flow"><span class="badge info">queued</span><span class="arrow-s" aria-hidden="true">→</span><span class="badge info">dispatching</span><span class="arrow-s" aria-hidden="true">→</span><span class="badge ok">sent</span><span class="arrow-s" aria-hidden="true">→</span><span class="badge ok">delivered</span></div></td></tr>
+                    <tr><td>Voice</td><td><div class="status-flow"><span class="badge info">queued</span><span class="arrow-s" aria-hidden="true">→</span><span class="badge info">dispatching</span><span class="arrow-s" aria-hidden="true">→</span><span class="badge info">ringing</span><span class="arrow-s" aria-hidden="true">→</span><span class="badge ok">answered</span><span class="arrow-s" aria-hidden="true">→</span><span class="badge ok">completed</span></div></td></tr>
+                    <tr><td>Either</td><td><div class="status-flow"><span class="badge bad">failed</span><span class="badge warn">unknown</span><span class="badge idle">expired</span><span class="badge idle">cancelled</span></div></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          <div class="stack">
+            <div>
+              <p class="mini-title">Verify the signature (Python)</p>
+              <div class="code">
+                <div class="code-head"><span>verify_webhook.py</span><button type="button" class="copy" data-copy="code-verify"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div>
+                <pre><code id="code-verify"><span class="k">import</span> hashlib, hmac, time
+
+
+<span class="k">def</span> verify(secret: str, timestamp: str, signature: str, raw_body: bytes) -&gt; bool:
+    <span class="k">try</span>:
+        <span class="k">if</span> abs(time.time() - int(timestamp)) &gt; <span class="n">300</span>:  <span class="c"># reject stale deliveries</span>
+            <span class="k">return</span> False
+    <span class="k">except</span> ValueError:
+        <span class="k">return</span> False
+    signed = timestamp.encode() + b<span class="s">"."</span> + raw_body
+    expected = <span class="s">"sha256="</span> + hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
+    <span class="k">return</span> hmac.compare_digest(expected, signature)</code></pre>
+              </div>
+            </div>
+            <p class="callout"><svg class="i" aria-hidden="true"><use href="#i-shield-check"/></svg><span>The signing secret is a password you invent (32 or more characters). You save it in the portal and in your app. Webhooks are optional: you can always poll <code>GET /v1/activity/{channel}/{id}</code> instead.</span></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Android -->
+    <section class="section alt" id="android" aria-labelledby="android-title">
+      <div class="wrap android">
+        <div class="phone" role="img" aria-label="Illustration of the Android companion app: gateway online, ready for calls, SIM 1 selected and ready.">
+          <div class="phone-screen" aria-hidden="true">
+            <div class="phone-notch"></div>
+            <div class="app-head">
+              <div><img class="app-wordmark" src="assets/logo.png" width="112" height="16" alt="" loading="lazy"><small>Personal voice gateway</small></div>
+            </div>
+            <div class="app-hero">
+              <div class="app-status"><span class="pulse"></span>Gateway online</div>
+              <strong>Ready for calls</strong>
+              <p>Your phone is your voice API.</p>
+              <div class="app-meta"><div><small>Device</small><b>Android 01</b></div><div><small>Network</small><b>Wi-Fi</b></div></div>
+            </div>
+            <div class="app-label"><span>SMS &amp; call sender</span><span class="app-select">SIM 1 ▾</span></div>
+            <div class="app-sim">
+              <svg class="i"><use href="#i-smartphone"/></svg>
+              <div><b>Primary SIM</b><small>+1 202 555 0101</small></div>
+              <span class="ready">Ready</span>
+            </div>
+            <div class="app-btn">Stop gateway</div>
+            <div class="app-tabs"><span>Home</span><span>Messages</span><span>Calls</span><span>Settings</span></div>
+          </div>
+        </div>
+        <div>
+          <p class="eyebrow">Android companion</p>
+          <h2 id="android-title">Your phone is the transport</h2>
+          <p class="section-head-copy">Pair once, keep the foreground service running, and the app sends texts, receives messages and dials calls for your workspace. Leave the screen any time. The gateway keeps running under its status notification.</p>
+          <section class="android-downloads" id="android-downloads" aria-labelledby="android-download-title">
+            <h3 id="android-download-title">Download for Android</h3>
+            <div class="cta-row">
+              <a class="btn btn-primary" data-apk-download hidden>Download APK from GitHub</a>
+              <span class="btn btn-ghost" data-apk-pending aria-disabled="true">GitHub APK pending</span>
+              <a class="btn btn-ghost" data-appstore-download href="https://www.phonepeappstore.com/">Browse PhonePe Appstore</a>
+            </div>
+            <p class="download-note" data-appstore-pending>The HTTPPhone store listing is pending. <a href="#android-build">Build from source</a>.</p>
+          </section>
+          <ul class="checks">
+            <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><p><b>Pair with an 8-digit code.</b> <span>The code expires after 10 minutes and works once. Repeated wrong guesses pause pairing.</span></p></li>
+            <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><p><b>Outbound SMS.</b> <span>Multipart messages with SIM slot selection.</span></p></li>
+            <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><p><b>Inbound SMS.</b> <span>Uploaded to the portal inbox and emitted as signed webhooks.</span></p></li>
+            <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><p><b>Outbound calls.</b> <span>Ringing, answered and completed are reported back.</span></p></li>
+            <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><p><b>WhatsApp handset testing.</b> <span>Uses the account signed in to WhatsApp on the selected Android phone. Enable HTTPPhone in Accessibility, keep the screen awake and unlocked, and clear any WhatsApp or Android App Lock prompt.</span> <a href="docs/WHATSAPP-PHONE.md" data-doc="docs/WHATSAPP-PHONE.md">Setup and troubleshooting</a>.</p></li>
+            <li><svg class="i" aria-hidden="true"><use href="#i-battery-charging"/></svg><p><b>Survives reboots.</b> <span>Restarts automatically when you left the gateway running.</span></p></li>
+            <li><svg class="i" aria-hidden="true"><use href="#i-gauge"/></svg><p><b>SMS safety cap.</b> <span>Pauses briefly to stay under Android's sending limit, then resumes by itself.</span></p></li>
+            <li class="no"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg><p><b>SIM call audio or SIP on the phone.</b> <span>A normal Android app cannot read or inject call audio. Use a web call for real-time voice instead.</span></p></li>
+          </ul>
+          <p class="callout warn"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg><span>Public gateways must use HTTPS. Plain HTTP is only for a private network while testing with a debug build.</span></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Security -->
+    <section class="section" id="security" aria-labelledby="security-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Security and reliability</p>
+          <h2 id="security-title">Built to be safe by default</h2>
+          <p>Sensible controls on every request, so a leaked key or a double-click does not become an incident.</p>
+        </div>
+        <div class="grid-2">
+          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-key-round"/></svg></span><h3>Least-privilege keys</h3><p>Give each integration the narrowest scope. Admins can copy keys again when encrypted storage is configured, and can rotate or revoke keys without redeploying. Keep integration keys on your server.</p></article>
+          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-webhook"/></svg></span><h3>Signed, replay-resistant webhooks</h3><p>Every delivery carries a timestamp and an HMAC-SHA256 signature over <code>timestamp.body</code>. Webhook URLs must be HTTPS and redirects are not followed.</p></article>
+          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-gauge"/></svg></span><h3>Abuse limits</h3><p>A per-workspace rate limit (15 requests a minute by default, configurable), request size caps and idempotency keys keep retries and runaway clients contained. Failed logins, pairing guesses and bad webhook signatures are throttled per address.</p></article>
+          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-shield-check"/></svg></span><h3>HTTPS and audit trail</h3><p>Run it behind the bundled Caddy proxy for automatic TLS. The gateway can refuse plain HTTP, sends HSTS, and records who changed keys, settings, webhooks, consent and pairing.</p></article>
+          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-user-check"/></svg></span><h3>Consent and opt-out</h3><p>Live traffic requires recorded recipient authorisation. Service and promotional consent are separate, and a marketing opt-out overrides a prior opt-in.</p></article>
+          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg></span><h3>Data minimisation and erasure</h3><p>The text of each message stays visible in your portal for 30 days (configurable, or cleared as soon as a job finishes), and OTP codes are never kept. History is kept 30 days and consent records 2 years, both configurable. An admin can erase everything stored about one phone number, and webhook secrets and message text can be encrypted at rest with your own key.</p></article>
+          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg></span><h3>Predictable operations</h3><p>One gateway process per SQLite database in WAL mode. A crash while dispatching marks the job unknown instead of sending twice, and unknown jobs are reconciled rather than retried blindly.</p></article>
+        </div>
+        <p class="callout warn mt"><svg class="i" aria-hidden="true"><use href="#i-shield-check"/></svg><span><b>Responsible use.</b> HTTPPhone sends through your own SIM and plan. You are responsible for recipient consent and local telecom rules, such as sender registration for commercial traffic (TRAI in India). Start with a consented test number.</span></p>
+      </div>
+    </section>
+
+    <!-- Status -->
+    <section class="section alt" id="status" aria-labelledby="status-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Project status</p>
+          <h2 id="status-title">A pilot with an honest scope</h2>
+          <p>What is built today, and what is still ahead. Evaluate with a simulator and a consented test number before relying on it.</p>
+        </div>
+        <div class="status-grid">
+          <div class="card">
+            <h3>Implemented today</h3>
+            <div class="rows">
+              <div class="row-item"><span>Pair a phone and send SMS from its SIM</span><span class="badge ok">Implemented</span></div>
+              <div class="row-item"><span>Outbound calls with status events</span><span class="badge ok">Implemented</span></div>
+              <div class="row-item"><span>Inbound SMS to inbox and webhook</span><span class="badge ok">Implemented</span></div>
+              <div class="row-item"><span>Scoped keys, consent, rate limits, idempotency</span><span class="badge ok">Implemented</span></div>
+              <div class="row-item"><span>Operator portal and simulator</span><span class="badge ok">Implemented</span></div>
+              <div class="row-item"><span>Login and pairing throttles, audit log, HTTPS enforcement<small>Secrets and message text can be encrypted at rest</small></span><span class="badge ok">Implemented</span></div>
+              <div class="row-item"><span>Retention settings and erase-by-number<small>Backup script and TLS proxy included</small></span><span class="badge ok">Implemented</span></div>
+              <div class="row-item"><span>OTP and opt-in campaigns<small>Simulator and cloud routes only, not the paired phone</small></span><span class="badge ok">Implemented</span></div>
+              <div class="row-item"><span>Automated backend tests and secret scan<small>Run them from the README</small></span><span class="badge ok">Included</span></div>
+            </div>
+          </div>
+          <div class="card">
+            <h3>Ahead and known limits</h3>
+            <div class="rows">
+              <div class="row-item"><span>Carrier acceptance on several physical phones<small>Delivery receipts, dual SIM, reboot and Doze behaviour</small></span><span class="badge warn">Open</span></div>
+              <div class="row-item"><span>Published, release-signed APK<small>Release signing is supported: build it with your own keystore</small></span><span class="badge info">Planned</span></div>
+              <div class="row-item"><span>Hosted, multi-tenant release<small>PostgreSQL, high availability, quotas</small></span><span class="badge info">Planned</span></div>
+              <div class="row-item"><span>WhatsApp Business channel</span><span class="badge idle">Coming soon</span></div>
+              <div class="row-item"><span>Real-time voice agent over HTTPS<small>Web calls work today: a browser talks to an echo or AI agent, no carrier account. Live AI adapter not yet tested against the provider.</small></span><span class="badge warn">Preview</span></div>
+              <div class="row-item"><span>Call audio and SIP on a SIM phone</span><span class="badge bad">Not supported</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quick start -->
+    <section class="section" id="quickstart" aria-labelledby="qs-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Quick start</p>
+          <h2 id="qs-title">Run it locally in a few minutes</h2>
+          <p>Start with Python 3.12 and Node.js. Use Test mode to try the dispatch flow without a phone. To verify real SMS and SIM calls, pair an Android phone with an active SIM and use a test number you control.</p>
+        </div>
+        <div class="qs">
+          <div class="qs-step">
+            <span class="qs-num" aria-hidden="true">1</span>
+            <div>
+              <h3>Start the gateway and portal</h3>
+              <p>The launcher builds the portal, creates a local workspace and prints a one-time setup code for your first account.</p>
+              <div class="code">
+                <div class="code-head"><span>terminal</span><button type="button" class="copy" data-copy="code-run"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div>
+                <pre><code id="code-run">python3.12 -m venv .venv
+.venv/bin/python -m pip install -r backend/requirements.txt
+npm --prefix frontend ci
+.venv/bin/python scripts/run_local.py   <span class="c"># open http://127.0.0.1:8000 and paste the printed key</span></code></pre>
+              </div>
+            </div>
+          </div>
+          <div class="qs-step">
+            <span class="qs-num" aria-hidden="true">2</span>
+            <div>
+              <h3 id="android-build">Pair your Android phone</h3>
+              <p><a href="#android-downloads">Download the companion</a> or build it below. In the portal, open <b>Phones → Add phone</b> and create a pairing code. Enter the server address and code in the app, allow the SMS and phone permissions, and tap <b>Start gateway</b>. To test over the same Wi-Fi, start the gateway with <code>scripts/run_local.py --lan YOUR_LAN_IP</code> and use the printed HTTP address in the debug app.</p>
+              <div class="code">
+                <div class="code-head"><span>terminal</span><button type="button" class="copy" data-copy="code-apk"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div>
+                <pre><code id="code-apk">cd mobile &amp;&amp; npm install
+export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+cd android &amp;&amp; ./gradlew assembleDebug
+"$ANDROID_HOME/platform-tools/adb" install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
+              </div>
+            </div>
+          </div>
+          <div class="qs-step">
+            <span class="qs-num" aria-hidden="true">3</span>
+            <div>
+              <h3>Create a key and send your first SMS</h3>
+              <p>In <b>API keys</b>, create a key with the SMS &amp; voice scope and copy the secret. Authorise the recipient in the portal, then call the API from your server.</p>
+              <div class="code">
+                <div class="code-head"><span>terminal</span><button type="button" class="copy" data-copy="code-first"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div>
+                <pre><code id="code-first">export HTTPPHONE_API_BASE_URL=http://127.0.0.1:8000
+export HTTPPHONE_API_KEY=paste-your-api-key
+
+curl -sS "$HTTPPHONE_API_BASE_URL/v1/messages" \
+  -H "Authorization: Bearer $HTTPPHONE_API_KEY" \
+  -H "Idempotency-Key: hello-1" \
+  -H "Content-Type: application/json" \
+  -d '{"provider":"handset","recipient":"+12025550123","text":"Hello from HTTPPhone"}'</code></pre>
+              </div>
+            </div>
+          </div>
+          <div class="qs-step">
+            <span class="qs-num" aria-hidden="true">4</span>
+            <div>
+              <h3>Deploy when you are ready</h3>
+              <p>Copy <code>.env.example</code> to <code>.env</code>, set <code>HTTPPHONE_DATA_KEY</code>, and run it with Docker Compose behind HTTPS. Run one gateway process per SQLite database.</p>
+              <div class="code">
+                <div class="code-head"><span>terminal</span><button type="button" class="copy" data-copy="code-deploy"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div>
+                <pre><code id="code-deploy">cp .env.example .env   <span class="c"># set HTTPPHONE_DATA_KEY and any optional routes</span>
+docker compose up --build -d</code></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Docs -->
+    <section class="section alt" id="docs" aria-labelledby="docs-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Documentation</p>
+          <h2 id="docs-title">Everything is documented in the repository</h2>
+          <p>Guides live next to the code, so they change in the same commit as the behaviour.</p>
+        </div>
+        <div class="docs">
+          <a class="doc" href="README.md" data-doc="README.md"><b>README<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></b><span>Overview, local run, verification and pilot deployment.</span></a>
+          <a class="doc" href="docs/DEVELOPER.md" data-doc="docs/DEVELOPER.md"><b>Developer contract<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></b><span>Auth, scopes, endpoints, webhooks and status model.</span></a>
+          <a class="doc" href="docs/ARCHITECTURE.md" data-doc="docs/ARCHITECTURE.md"><b>Architecture<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></b><span>Queue, recovery states, data retention and delivery phases.</span></a>
+          <a class="doc" href="docs/DEPLOYMENT.md" data-doc="docs/DEPLOYMENT.md"><b>Deploy and secure<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></b><span>TLS proxy, secrets, backups, retention and erasure.</span></a>
+          <a class="doc" href="docs/INTEGRATIONS.md" data-doc="docs/INTEGRATIONS.md"><b>Integrations<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></b><span>Optional routes, webhook signing and the app .env.</span></a>
+          <a class="doc" href="docs/ANDROID-COMPANION.md" data-doc="docs/ANDROID-COMPANION.md"><b>Android companion<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></b><span>Capabilities, build, install and pairing.</span></a>
+          <a class="doc" href="docs/PHYSICAL-PHONE.md" data-doc="docs/PHYSICAL-PHONE.md"><b>Physical phone<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></b><span>The primary handset path, step by step.</span></a>
+          <a class="doc" href="docs/QA-AND-MOBILE.md" data-doc="docs/QA-AND-MOBILE.md"><b>QA and mobile plan<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></b><span>Audit of user workflows and the mobile test plan.</span></a>
+          <a class="doc" href="THIRD_PARTY_NOTICES.md" data-doc="THIRD_PARTY_NOTICES.md"><b>Third-party notices<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></b><span>Open-source projects that informed HTTPPhone.</span></a>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section" id="faq" aria-labelledby="faq-title">
+      <div class="wrap">
+        <div class="section-head center">
+          <p class="eyebrow">FAQ</p>
+          <h2 id="faq-title">Questions, answered</h2>
+        </div>
+        <div class="faq">
+          <details>
+            <summary>Is HTTPPhone a Plivo replacement?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+            <div class="answer"><p>For SMS and outbound calls over a SIM, yes: one API key and a paired phone replace the account ID, auth token and sender setup. It is not a carrier or a SIP trunk. Calls to a phone number are not bridged to an AI; for real-time voice, a web call connects a browser to a voice agent over HTTPS with no carrier account. Bulk or commercial traffic still needs the sender registration your regulator requires. Cloud routes such as MSG91 and Plivo stay available as options.</p></div>
+          </details>
+          <details>
+            <summary>Do I need a public URL?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+            <div class="answer"><p>The phone has to reach your gateway, and your backend does too. On a private network or tunnel that can be plain HTTP with a debug build. For anything public, use HTTPS. The Android app requires it for public hosts, and webhook endpoints must be HTTPS.</p></div>
+          </details>
+          <details>
+            <summary>Are webhooks mandatory?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+            <div class="answer"><p>No. Sending works without them. Webhooks only save you from polling <code>GET /v1/activity/{channel}/{id}</code>, and they also deliver inbound SMS. If you use them, the signing secret is a password you choose, stored in the portal and in your app.</p></div>
+          </details>
+          <details>
+            <summary>Does the phone have to stay on?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+            <div class="answer"><p>Yes. Keep the phone charged, connected and showing the HTTPPhone gateway notification. Swiping the app out of Recents is different from force-stopping it. Android battery restrictions may still interrupt background work. After clearing Recents or rebooting, check that the phone shows Online in the portal. If the notification is gone or the phone goes offline, reopen HTTPPhone and tap Start gateway.</p></div>
+          </details>
+          <details>
+            <summary>How much can I send?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+            <div class="answer"><p>The gateway applies one per-workspace limit, 15 requests a minute by default (<code>HTTPPHONE_LIMIT_PER_MINUTE</code>). An admin can change it in Settings, from 1 to 120. Over the limit the API answers <code>429</code> with a <code>Retry-After</code> header. The paired phone uses the same number and can change it from the app, and the portal and app update each other within seconds. The phone is capped at 25 messages a minute because Android itself allows about 30, so it paces itself instead of being blocked. HTTPPhone is designed for pilot-scale traffic from one or a few phones, not bulk blasts.</p></div>
+          </details>
+          <details>
+            <summary>Where is my data stored?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+            <div class="answer"><p>In a SQLite database on the gateway you run: jobs, events, hashed keys, consent records and an audit log. Message text is kept for 30 days by default so you can read it in the portal (set it to 0 to clear it when a job finishes), and history expires after 30 days. An admin can erase one number's data on request. Nothing is sent to a third party unless you enable an optional route.</p></div>
+          </details>
+          <details>
+            <summary>Can I try it without a phone?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+            <div class="answer"><p>Yes. The simulator provider runs the whole flow locally with no carrier traffic, so you can build and test your integration first, then switch the provider to <code>handset</code>.</p></div>
+          </details>
+          <details>
+            <summary>Is it production-ready?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+            <div class="answer"><p>It is a pilot. The simulator flows and automated tests pass, while carrier acceptance on physical devices and a hosted multi-tenant release are still ahead. Start with a consented test number and review the <a href="#status">project status</a> first.</p></div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- CTA (shown once) -->
+    <section class="section flush-top" aria-labelledby="cta-title">
+      <div class="wrap">
+        <div class="cta-band">
+          <h2 id="cta-title">Turn the phone in your drawer into an API</h2>
+          <p>Pair a phone, create a key and send your first SMS in minutes. Everything runs on infrastructure you control.</p>
+          <div class="cta-row">
+            <a class="btn btn-light btn-lg" href="#quickstart">Get started<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
+            <a class="btn btn-outline-light btn-lg" href="docs/DEVELOPER.md" data-doc="docs/DEVELOPER.md"><svg class="i" aria-hidden="true"><use href="#i-book-open"/></svg>Read the docs</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap foot">
+      <div>
+        <a class="brand" href="#top"><img class="wordmark" src="assets/logo-light.png" width="196" height="28" alt="HTTPPhone" loading="lazy"></a>
+        <p>SMS and voice from your own Android SIM, behind one HTTP API.</p>
+      </div>
+      <nav aria-label="Product">
+        <h2>Product</h2>
+        <a href="#how">How it works</a>
+        <a href="#features">Features</a>
+        <a href="#android">Android app</a>
+        <a href="#status">Project status</a>
+      </nav>
+      <nav aria-label="Developers">
+        <h2>Developers</h2>
+        <a href="#api">API reference</a>
+        <a href="#quickstart">Quick start</a>
+        <a href="docs/DEVELOPER.md" data-doc="docs/DEVELOPER.md">Developer contract</a>
+        <a href="docs/ARCHITECTURE.md" data-doc="docs/ARCHITECTURE.md">Architecture</a>
+      </nav>
+      <nav aria-label="Resources">
+        <h2>Resources</h2>
+        <a href="#security">Security</a>
+        <a href="#docs">Documentation</a>
+        <a href="#faq">FAQ</a>
+        <a href="LICENSE" data-doc="LICENSE">MIT license</a>
+        <a href="THIRD_PARTY_NOTICES.md" data-doc="THIRD_PARTY_NOTICES.md">Third-party notices</a>
+      </nav>
+    </div>
+    <div class="legal">
+      <div class="wrap">
+        <span>© 2026 HTTPPhone</span>
+        <span>You are responsible for recipient consent and local telecom rules.</span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

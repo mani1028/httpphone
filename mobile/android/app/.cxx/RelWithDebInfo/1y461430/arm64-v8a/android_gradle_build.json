@@ -1,0 +1,42 @@
+{
+  "buildFiles": [
+    "/Users/visys/Desktop/httpsvoice/mobile/node_modules/react-native/ReactAndroid/cmake-utils/default-app-setup/CMakeLists.txt"
+  ],
+  "cleanCommandsComponents": [
+    [
+      "/Users/visys/Library/Android/sdk/cmake/3.22.1/bin/ninja",
+      "-C",
+      "/Users/visys/Desktop/httpsvoice/mobile/android/app/.cxx/RelWithDebInfo/1y461430/arm64-v8a",
+      "clean"
+    ]
+  ],
+  "buildTargetsCommandComponents": [
+    "/Users/visys/Library/Android/sdk/cmake/3.22.1/bin/ninja",
+    "-C",
+    "/Users/visys/Desktop/httpsvoice/mobile/android/app/.cxx/RelWithDebInfo/1y461430/arm64-v8a",
+    "{LIST_OF_TARGETS_TO_BUILD}"
+  ],
+  "libraries": {
+    "appmodules::@6890427a1f51a3e7e1df": {
+      "toolchain": "toolchain",
+      "abi": "arm64-v8a",
+      "artifactName": "appmodules",
+      "output": "/Users/visys/Desktop/httpsvoice/mobile/android/app/build/intermediates/cxx/RelWithDebInfo/1y461430/obj/arm64-v8a/libappmodules.so",
+      "runtimeFiles": [
+        "/private/var/folders/9d/471_m0fn2x5fd29q8q8sf9dm0000gn/T/cursor-sandbox-cache/76579ee08978784ae4946021608d775d/gradle/caches/9.4.1/transforms/d9cd681e73f552020dc6884beb2fdec5/transformed/fbjni-0.7.0/prefab/modules/fbjni/libs/android.arm64-v8a/libfbjni.so",
+        "/private/var/folders/9d/471_m0fn2x5fd29q8q8sf9dm0000gn/T/cursor-sandbox-cache/76579ee08978784ae4946021608d775d/gradle/caches/9.4.1/transforms/7e0f1a573794f8bc9f29ec7be0990376/transformed/react-android-0.88.1-release/prefab/modules/jsi/libs/android.arm64-v8a/libjsi.so",
+        "/private/var/folders/9d/471_m0fn2x5fd29q8q8sf9dm0000gn/T/cursor-sandbox-cache/76579ee08978784ae4946021608d775d/gradle/caches/9.4.1/transforms/7e0f1a573794f8bc9f29ec7be0990376/transformed/react-android-0.88.1-release/prefab/modules/reactnative/libs/android.arm64-v8a/libreactnative.so"
+      ]
+    }
+  },
+  "toolchains": {
+    "toolchain": {
+      "cCompilerExecutable": "/Users/visys/Library/Android/sdk/ndk/27.1.12297006/toolchains/llvm/prebuilt/darwin-x86_64/bin/clang.lld",
+      "cppCompilerExecutable": "/Users/visys/Library/Android/sdk/ndk/27.1.12297006/toolchains/llvm/prebuilt/darwin-x86_64/bin/clang++.lld"
+    }
+  },
+  "cFileExtensions": [],
+  "cppFileExtensions": [
+    "cpp"
+  ]
+}

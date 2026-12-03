@@ -1,0 +1,10 @@
+// Colors shared by the setup and history screens (App.js keeps its own copy of the same palette).
+export const BRAND = '#2456d6'
+export const BRAND_SOFT = '#eaf0fd'
+export const INK = '#141419'
+export const MUTED = '#6b7280'
+export const LINE = '#e5e7eb'
+export const DANGER = '#a1261d'
+export const DANGER_SOFT = '#f8e8e6'
+export const AMBER = '#92400e'
+export const AMBER_SOFT = '#fff4d6'

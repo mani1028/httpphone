@@ -1,0 +1,5 @@
+# ninja log v5
+1	31	0	/Users/visys/Desktop/httpsvoice/mobile/android/app/.cxx/RelWithDebInfo/1y461430/arm64-v8a/CMakeFiles/cmake.verify_globs	b87f4dbb6f3f1d56
+0	3866	1796194612919657575	CMakeFiles/appmodules.dir/Users/visys/Desktop/httpsvoice/mobile/android/app/build/generated/autolinking/src/main/jni/autolinking.cpp.o	b9e039f91da53175
+1	4612	1796194613664818053	CMakeFiles/appmodules.dir/OnLoad.cpp.o	20b9a06a3adb6f0
+4612	4698	1796194613761593776	/Users/visys/Desktop/httpsvoice/mobile/android/app/build/intermediates/cxx/RelWithDebInfo/1y461430/obj/arm64-v8a/libappmodules.so	afc60991e81c0523

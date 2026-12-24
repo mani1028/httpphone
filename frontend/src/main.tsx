@@ -19,6 +19,7 @@ import { SendPage } from './pages/Send'
 import { VoiceTestRoutes } from './VoiceTestRoutes'
 import './style.css'
 import './design-tokens.css'
+import './landing.css'
 
 const OTPPage = lazy(() => import('./business').then(module => ({ default: module.OTPPage })))
 const CampaignPage = lazy(() => import('./business').then(module => ({ default: module.CampaignPage })))
@@ -183,7 +184,8 @@ function App() {
     setSession(undefined)
   }, [session])
   if (booting || !auth) {
-    return <main className="sign-in"><div className="sign-card"><Brand hero />
+    return <main className="sign-in"><div className="sign-card boot-card"><Brand hero />
+      <div className="boot-bar" aria-hidden="true"><span /></div>
       <p className="muted" role="status">Restoring workspace…</p></div></main>
   }
   return session ? <Workspace session={session} leave={leave} />

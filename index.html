@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>HTTPPhone — Unified SMS, voice and WhatsApp gateway</title>
-  <meta name="description" content="Self-host HTTPPhone to send and receive SMS, place calls through your Android SIM, and get signed webhooks. Includes browser voice calls and WhatsApp handset testing.">
-  <meta name="theme-color" content="#ffffff">
+  <title>HTTPPhone — Self-hosted SMS, 2-way SIP voice &amp; WhatsApp gateway</title>
+  <meta name="description" content="Turn your own Android phone into a self-hosted gateway for SMS, built-in 2-way SIP voice calls and WhatsApp. Lean 9.3 MB app, no wireless debugging, no Shizuku, no root. Control it from a web portal or a simple HTTP API.">
+  <meta name="theme-color" content="#2456d6">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <!-- GitHub Pages cannot send security headers, so the policy is declared here. Everything is served from this origin. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
@@ -16,8 +16,8 @@
   <!-- Set this to HTTPPhone's public PhonePe Appstore listing URL once published. -->
   <meta name="android-appstore" content="">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="HTTPPhone — Unified SMS, voice and WhatsApp gateway">
-  <meta property="og:description" content="One HTTP API, your own SIM, signed webhooks. Pair an Android phone and send SMS or place calls from your backend.">
+  <meta property="og:title" content="HTTPPhone — Self-hosted SMS, 2-way SIP voice &amp; WhatsApp gateway">
+  <meta property="og:description" content="Your Android phone as a simple HTTP API: SMS, built-in 2-way SIP voice and WhatsApp from the web portal or curl.">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="assets/favicon.png" type="image/png" sizes="128x128">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
@@ -80,6 +80,7 @@
       </a>
       <nav id="nav" class="nav" aria-label="Primary">
         <a href="#how">How it works</a>
+        <a href="#channels">Channels</a>
         <a href="#api">API</a>
         <a href="#quickstart">Open portal</a>
         <a href="#docs">Docs</a>
@@ -99,75 +100,139 @@
     <section class="hero" aria-labelledby="hero-title">
       <div class="wrap hero-grid">
         <div class="hero-copy">
-          <p class="hero-label"><svg class="i" aria-hidden="true"><use href="#i-smartphone"/></svg>Self-hosted communication gateway</p>
-          <h1 id="hero-title">One phone. One API. <em>Multiple communication services.</em></h1>
-          <p class="lede">Use your Android SIM for SMS and calls. Connect WhatsApp on the server and manage all three services from one portal.</p>
-          <div class="cta-row">
+          <p class="hero-label enter d-0"><span class="live-dot" aria-hidden="true"></span>Self-hosted SMS · 2-way SIP voice · WhatsApp</p>
+          <h1 id="hero-title" class="enter d-80">Your Android phone. <em>One simple HTTP API.</em></h1>
+          <p class="lede enter d-160">Turn your own Android phone into a self-hosted gateway for <strong>SMS</strong>, <strong>built-in 2-way SIP voice calls</strong> and <strong>WhatsApp</strong>. Send from the web portal or one <code>curl</code> request — no per-message or per-minute SaaS fees for developers.</p>
+          <ul class="hero-chips enter d-240" aria-label="Highlights">
+            <li><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Lean 9.3 MB Android app</li>
+            <li><svg class="i" aria-hidden="true"><use href="#i-shield-check"/></svg>No wireless debugging</li>
+            <li><svg class="i" aria-hidden="true"><use href="#i-shield-check"/></svg>No Shizuku, no root</li>
+          </ul>
+          <div class="cta-row enter d-320">
             <a class="btn btn-primary btn-lg" href="#android-downloads"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Download for Android</a>
-            <a class="btn btn-ghost btn-lg" href="#quickstart">Open portal</a>
+            <a class="btn btn-ghost btn-lg" href="#how">How the portal works<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
           </div>
-          <p class="hero-note"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Uses your existing SIM plan</p>
+          <p class="hero-note enter d-400"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Uses your existing SIM plan · runs on your own computer or server</p>
         </div>
 
-        <figure class="stage">
-          <div class="preview">
-            <div class="preview-device">
-              <span class="preview-icon device"><svg class="i" aria-hidden="true"><use href="#i-smartphone"/></svg></span>
-              <div><strong>Android gateway</strong><small>Paired phone · SIM 1</small></div>
+        <figure class="stage enter-stage" aria-labelledby="hero-flow-caption">
+          <div class="live-flow">
+            <div class="live-flow-head"><span class="live-dot" aria-hidden="true"></span>Live request flow</div>
+            <div class="lf-node">
+              <span class="tile"><svg class="i" aria-hidden="true"><use href="#i-code"/></svg></span>
+              <div><b>Your App / API</b><small>Portal clicks · curl / REST</small></div>
+            </div>
+            <div class="lf-link" aria-hidden="true"><span class="lf-packet"></span><span class="lf-packet p2"></span></div>
+            <div class="lf-node core">
+              <span class="tile"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg></span>
+              <div><b>HTTPPhone Portal</b><small>Queues jobs · live logs · webhooks</small></div>
               <span class="badge ok">Online</span>
             </div>
-            <div class="preview-activity">
-              <div class="preview-heading">
-                <h2>Recent activity</h2>
-                <span>Demo data</span>
-              </div>
-              <ul>
-                <li class="preview-row">
-                  <span class="preview-icon"><svg class="i" aria-hidden="true"><use href="#i-message-square"/></svg></span>
-                  <div><strong>Outbound SMS</strong><small>+1 202 555 0143</small></div>
-                  <span class="badge ok">Delivered</span>
-                </li>
-                <li class="preview-row">
-                  <span class="preview-icon"><svg class="i" aria-hidden="true"><use href="#i-phone-call"/></svg></span>
-                  <div><strong>Outbound call</strong><small>+1 202 555 0178</small></div>
-                  <span class="badge ok">Completed</span>
-                </li>
-                <li class="preview-row">
-                  <span class="preview-icon"><svg class="i" aria-hidden="true"><use href="#i-message-square"/></svg></span>
-                  <div><strong>Outbound SMS</strong><small>+1 202 555 0112</small></div>
-                  <span class="badge info">Queued</span>
-                </li>
-              </ul>
+            <div class="lf-link d-late" aria-hidden="true"><span class="lf-packet"></span><span class="lf-packet p2"></span></div>
+            <div class="lf-node phone">
+              <span class="tile"><svg class="i" aria-hidden="true"><use href="#i-smartphone"/></svg></span>
+              <div><b>Android Phone</b><small>HTTPPhone app on your SIM</small></div>
+              <span class="lf-channels">
+                <span class="lf-ch sms"><svg class="i" aria-hidden="true"><use href="#i-message-square"/></svg>SMS</span>
+                <span class="lf-ch voice"><svg class="i" aria-hidden="true"><use href="#i-phone-call"/></svg>2-Way SIP Voice</span>
+                <span class="lf-ch wa"><svg class="i" aria-hidden="true"><use href="#i-message-square"/></svg>WhatsApp</span>
+              </span>
             </div>
           </div>
+          <figcaption id="hero-flow-caption">Status updates, incoming SMS and two-way call audio flow back to your app.</figcaption>
         </figure>
       </div>
     </section>
 
-    <!-- How it works -->
+    <!-- Highlights -->
+    <section class="stats-strip" aria-label="HTTPPhone at a glance">
+      <div class="wrap stats-grid">
+        <div class="stat reveal"><b>9.3 MB</b><span>Lean Android APK (ARM64 release)</span></div>
+        <div class="stat reveal d-80"><b>0</b><span>Wireless debugging, Shizuku or root needed</span></div>
+        <div class="stat reveal d-160"><b>~50 MiB</b><span>RAM for the Voice Engine container</span></div>
+        <div class="stat reveal d-240"><b>3</b><span>Channels: SMS, 2-way SIP voice, WhatsApp</span></div>
+      </div>
+    </section>
+
+    <!-- How the portal works -->
     <section class="section" id="how" aria-labelledby="how-title">
       <div class="wrap">
-        <div class="section-head">
-          <h2 id="how-title">How it works</h2>
-          <p>Pair up to 10 Android phones per workspace. Choose the sending phone in the portal or pass its device ID in an API request.</p>
+        <div class="section-head reveal">
+          <p class="eyebrow">How it works</p>
+          <h2 id="how-title">How our HTTPPhone Portal works</h2>
+          <p>Three steps from a fresh install to your first SMS, call or WhatsApp message. Pair up to 10 Android phones per workspace and choose the sending phone in the portal or by device ID.</p>
         </div>
-        <ol class="steps">
-          <li class="step"><h3>Pair your phone</h3><p>In the portal, open Phones → Add phone. Enter the server address and 8-digit code in the Android app, then start the gateway.</p></li>
-          <li class="step"><h3>Create an API key</h3><p>Make a <code>dispatch</code> key for your backend and store it on your server.</p></li>
-          <li class="step"><h3>Send from your backend</h3><p><code>POST /v1/messages</code> or <code>/v1/calls</code> with <code>provider: "handset"</code> and an <code>Idempotency-Key</code>.</p></li>
-          <li class="step"><h3>Receive signed webhooks</h3><p>Status events and inbound SMS are POSTed to your HTTPS endpoint with an HMAC signature.</p></li>
+        <ol class="steps steps-3">
+          <li class="step reveal"><span class="step-ico"><svg class="i" aria-hidden="true"><use href="#i-terminal"/></svg></span><h3>Start the gateway</h3><p>Run <code>./httpphone up</code> on your computer or server. It starts the portal, the API and the HTTPPhone Voice Engine, then prints the portal URL.</p><code class="step-cmd">./httpphone up</code></li>
+          <li class="step reveal d-120"><span class="step-ico"><svg class="i" aria-hidden="true"><use href="#i-qr-code"/></svg></span><h3>Install &amp; pair the 9.3 MB app</h3><p>Download <code>HTTPPhone.apk</code> on the phone (from the portal or with <code>./httpphone phone</code> over USB). Enter the portal URL and the 8-digit code from <code>./httpphone pair</code>. <strong>No wireless debugging, no Shizuku, no root</strong> — just normal Android permissions.</p><code class="step-cmd">./httpphone pair</code></li>
+          <li class="step reveal d-240"><span class="step-ico"><svg class="i" aria-hidden="true"><use href="#i-send"/></svg></span><h3>Send SMS, 2-way SIP calls &amp; WhatsApp</h3><p>Use the web portal or simple HTTP API calls (<code>curl</code> / REST). Follow live delivery logs in Activity, talk both ways through the built-in SIP voice audio, and receive signed webhooks in your backend.</p><code class="step-cmd">POST /v1/messages · POST /v1/calls</code></li>
         </ol>
 
-        <div class="flow" role="group" aria-label="Request flow from your backend to the carrier">
-          <div class="node"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-terminal"/></svg></span><b>Your backend</b><small>Any language. Plain HTTPS and JSON.</small></div>
+        <div class="flow reveal" role="group" aria-label="Request flow from your backend to the carrier">
+          <div class="node"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-terminal"/></svg></span><b>Your backend</b><small>Any language. Plain HTTP and JSON.</small></div>
           <div class="arrow" aria-hidden="true"><svg class="i"><use href="#i-arrow-right"/></svg></div>
-          <div class="node core"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg></span><b>HTTPPhone gateway</b><small>Auth, queue, status, webhooks.</small></div>
+          <div class="node core"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg></span><b>HTTPPhone Portal</b><small>Auth, queue, status, webhooks.</small></div>
           <div class="arrow" aria-hidden="true"><svg class="i"><use href="#i-arrow-right"/></svg></div>
-          <div class="node"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-smartphone"/></svg></span><b>Android companion</b><small>Pulls jobs, uses your SIM.</small></div>
+          <div class="node"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-smartphone"/></svg></span><b>Android phone</b><small>Runs jobs: SMS, SIP voice, WhatsApp.</small></div>
           <div class="arrow" aria-hidden="true"><svg class="i"><use href="#i-arrow-right"/></svg></div>
-          <div class="node"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-signal"/></svg></span><b>Carrier network</b><small>SMS and voice leave the SIM.</small></div>
+          <div class="node"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-signal"/></svg></span><b>Carrier / recipient</b><small>SMS and calls leave the SIM.</small></div>
         </div>
         <p class="return"><svg class="i" aria-hidden="true"><use href="#i-webhook"/></svg>Status events and inbound SMS flow back to your backend as signed webhooks.</p>
+      </div>
+    </section>
+
+    <!-- Channels -->
+    <section class="section alt" id="channels" aria-labelledby="channels-title">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="eyebrow">Channels</p>
+          <h2 id="channels-title">What each channel does, honestly</h2>
+          <p>SMS and two-way SIP voice run automatically in the background. WhatsApp from the portal is currently sent on the phone itself.</p>
+        </div>
+        <div class="table-wrap reveal">
+          <table class="t channels-table">
+            <caption class="sr-only">Channel comparison</caption>
+            <thead><tr><th scope="col">Channel</th><th scope="col">How it runs</th><th scope="col">Phone setup</th><th scope="col">API</th></tr></thead>
+            <tbody>
+              <tr>
+                <td data-label="Channel"><b>SMS</b></td>
+                <td data-label="How it runs"><span class="badge ok">Background, automatic</span><small>Sends and receives through the phone's SIM, even with the app in the background.</small></td>
+                <td data-label="Phone setup">SMS permissions only.</td>
+                <td data-label="API"><code>POST /v1/messages</code></td>
+              </tr>
+              <tr>
+                <td data-label="Channel"><b>2-way SIP voice</b></td>
+                <td data-label="How it runs"><span class="badge ok">Background, automatic</span><small>The built-in Kotlin SIP dialer carries real two-way audio between the call and the phone.</small></td>
+                <td data-label="Phone setup">Microphone permission only. Standard mic and earpiece/speaker audio.</td>
+                <td data-label="API"><code>POST /v1/calls</code> with <code>"provider":"sim_sip"</code></td>
+              </tr>
+              <tr>
+                <td data-label="Channel"><b>WhatsApp</b></td>
+                <td data-label="How it runs"><span class="badge warn">On-phone, Accessibility</span><small>The app opens WhatsApp and taps Send on the phone. "Sent" means Send was pressed — no delivery or read receipt.</small></td>
+                <td data-label="Phone setup">Enable HTTPPhone in Android Accessibility; keep the phone awake and unlocked.</td>
+                <td data-label="API"><code>POST /api/v1/whatsapp/send</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Lightweight -->
+    <section class="section" id="lightweight" aria-labelledby="light-title">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="eyebrow">Lightweight</p>
+          <h2 id="light-title">Small on the phone, light on the server</h2>
+        </div>
+        <div class="grid-3">
+          <article class="card reveal"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg></span><h3>9.3 MB Android app</h3><p>A minified, resource-shrunk ARM64 release build. Quick to download over mobile data and easy to update in place.</p></article>
+          <article class="card reveal d-80"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-shield-check"/></svg></span><h3>No debugging tools</h3><p>No wireless debugging, no Shizuku, no root. Pairing survives phone reboots and Wi-Fi changes without re-pairing.</p></article>
+          <article class="card reveal d-160"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-phone-call"/></svg></span><h3>Built-in SIP dialer</h3><p>Two-way voice is handled by the app's own Kotlin SIP dialer using standard Android microphone and audio, with no extra bridge apps.</p></article>
+          <article class="card reveal"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-gauge"/></svg></span><h3>~50 MiB Voice Engine</h3><p>The voice engine container idles around 50 MiB of RAM, so the stack fits comfortably on a laptop or small server.</p></article>
+          <article class="card reveal d-80"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-zap"/></svg></span><h3>Fast portal delivery</h3><p>Portal responses are GZip-compressed and hashed static files are cached immutably by the browser.</p></article>
+          <article class="card reveal d-160"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-battery-charging"/></svg></span><h3>Quiet in the background</h3><p>Portal polling pauses while the browser tab is hidden, and SIP audio threads stay off until a call is active.</p></article>
+        </div>
       </div>
     </section>
 
@@ -179,7 +244,7 @@
         </div>
         <div class="grid-3">
           <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-message-square"/></svg></span><h3>SMS from your SIM</h3><p>Send multipart messages of up to 1,200 characters per request and choose the SIM slot that sends them.</p></article>
-          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-phone-call"/></svg></span><h3>Outbound calls</h3><p>The phone dials the recipient and reports when the line becomes active and when the call ends.</p></article>
+          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-phone-call"/></svg></span><h3>Calls and 2-way SIP voice</h3><p>Place SIM calls that report ringing, answered and completed, or two-way SIP voice calls answered by the built-in dialer with real audio both ways.</p></article>
           <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-phone-incoming"/></svg></span><h3>Inbound SMS</h3><p>Messages received on the SIM land in the portal inbox and trigger a signed <code>message.received</code> webhook.</p></article>
           <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-key-round"/></svg></span><h3>Scoped API keys</h3><p>Six scopes from read-only to admin. Keys are hashed in storage, revocable and rotatable from the portal.</p></article>
           <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-webhook"/></svg></span><h3>Signed webhooks</h3><p>HMAC-SHA256 over a timestamp and the raw body. At-least-once delivery with bounded retries and a delivery ID to deduplicate.</p></article>
@@ -218,7 +283,14 @@ curl -sS "$HTTPPHONE_API_BASE_URL/v1/messages" \
   -H "Content-Type: application/json" \
   -d '{"provider":"handset","recipient":"+12025550123","text":"Your order is confirmed."}'
 
-<span class="c"># Place a call. The phone dials with its own number</span>
+<span class="c"># Place a two-way SIP voice call to the built-in dialer (agent "echo" plays your voice back)</span>
+curl -sS "$HTTPPHONE_API_BASE_URL/v1/calls" \
+  -H "Authorization: Bearer $HTTPPHONE_API_KEY" \
+  -H "Idempotency-Key: order-582-sip-1" \
+  -H "Content-Type: application/json" \
+  -d '{"provider":"sim_sip","recipient":"+12025550123","agent":"echo","ttl":120}'
+
+<span class="c"># Place a SIM call. The phone dials with its own number</span>
 curl -sS "$HTTPPHONE_API_BASE_URL/v1/calls" \
   -H "Authorization: Bearer $HTTPPHONE_API_KEY" \
   -H "Idempotency-Key: order-582-call-1" \
@@ -445,7 +517,8 @@ HTTPPHONE_PROVIDER=handset
             <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><p><b>WhatsApp handset testing.</b> <span>Uses the account signed in to WhatsApp on the selected Android phone. Enable HTTPPhone in Accessibility, keep the screen awake and unlocked, and clear any WhatsApp or Android App Lock prompt.</span> <a href="docs/WHATSAPP-PHONE.md" data-doc="docs/WHATSAPP-PHONE.md">Setup and troubleshooting</a>.</p></li>
             <li><svg class="i" aria-hidden="true"><use href="#i-battery-charging"/></svg><p><b>Restart after reboot.</b> <span>Check the portal for Online after reboot. If Android blocks the restart, open the app and tap Start gateway.</span></p></li>
             <li><svg class="i" aria-hidden="true"><use href="#i-gauge"/></svg><p><b>SMS safety cap.</b> <span>Pauses briefly to stay under Android's sending limit, then resumes by itself.</span></p></li>
-            <li class="no"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg><p><b>SIM call audio or SIP on the phone.</b> <span>A normal Android app cannot read or inject call audio. Use a web call for real-time voice instead.</span></p></li>
+            <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><p><b>Built-in 2-way SIP dialer.</b> <span>Real two-way voice audio between API calls and the phone, using only the Microphone permission — no wireless debugging, Shizuku or root. Ordinary SIM calls still do not expose their audio to apps.</span> <a href="docs/BUILTIN-SIP-DIALER.md" data-doc="docs/BUILTIN-SIP-DIALER.md">SIP dialer guide</a>.</p></li>
+            <li><svg class="i" aria-hidden="true"><use href="#i-download"/></svg><p><b>Lean 9.3 MB download.</b> <span>A minified, resource-shrunk ARM64 release build.</span></p></li>
           </ul>
           <p class="callout warn"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg><span>Public gateways must use HTTPS. Plain HTTP is only for a private network while testing with a debug build.</span></p>
         </div>
@@ -572,7 +645,15 @@ HTTPPHONE_PROVIDER=handset
         <div class="faq">
           <details>
             <summary>How are SMS and calls delivered?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
-            <div class="answer"><p>A paired Android phone sends SMS and dials through its SIM. Browser call links use the built-in echo agent or an optional AI agent.</p></div>
+            <div class="answer"><p>A paired Android phone sends SMS and dials through its SIM. For two-way voice, <code>POST /v1/calls</code> with <code>"provider":"sim_sip"</code> rings the built-in SIP dialer in the app, which carries audio both ways. Browser call links use the built-in echo agent or an optional AI agent.</p></div>
+          </details>
+          <details>
+            <summary>Do I need wireless debugging, Shizuku or root?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+            <div class="answer"><p>No. SMS, handset dialing and the built-in 2-way SIP dialer use standard Android permissions (only Microphone for SIP audio). Pairing survives reboots and Wi-Fi changes without re-pairing.</p></div>
+          </details>
+          <details>
+            <summary>How does WhatsApp sending work?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+            <div class="answer"><p>WhatsApp from the portal is queued for the paired phone, where the app opens WhatsApp and taps Send using Android Accessibility. Keep the phone awake and unlocked. "Sent" means Send was pressed; delivery and read receipts are not available. SMS and 2-way SIP calls run silently in the background.</p></div>
           </details>
           <details>
             <summary>Can an AI agent speak through my SIM?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
@@ -633,7 +714,7 @@ HTTPPHONE_PROVIDER=handset
     <div class="wrap foot">
       <div>
         <a class="brand" href="#top"><img class="wordmark" src="assets/logo-light.png" width="196" height="28" alt="HTTPPhone" loading="lazy"></a>
-        <p>SMS and voice from your own Android SIM, behind one HTTP API.</p>
+        <p>SMS, 2-way SIP voice and WhatsApp from your own Android phone, behind one HTTP API.</p>
       </div>
       <nav aria-label="Product">
         <h2>Product</h2>

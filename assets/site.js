@@ -199,4 +199,20 @@
     }, { rootMargin: '-45% 0px -50% 0px' })
     sections.forEach(section => observer.observe(section))
   }
+
+  /* Scroll reveal: adds .is-in as elements enter the viewport. Without JS or
+     IntersectionObserver nothing is hidden, so the page stays fully readable. */
+  const revealables = $$('.reveal')
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (revealables.length && 'IntersectionObserver' in window && !reduceMotion) {
+    document.documentElement.classList.add('reveal-ready')
+    const revealer = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (!entry.isIntersecting) return
+        entry.target.classList.add('is-in')
+        revealer.unobserve(entry.target)
+      })
+    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.1 })
+    revealables.forEach(el => revealer.observe(el))
+  }
 })()

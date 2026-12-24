@@ -4,6 +4,7 @@ import { apiFor, date } from './api'
 import type { AccountInfo, Api, AuthState, Status } from './api'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { Brand, Icon, icons, Notice } from './ui'
+import { LandingFeatures, LandingFlow, LandingFooter, LandingHero, LandingHow, LandingTop, useScrollReveal } from './pages/Landing'
 
 export type SignedIn =
   | { kind: 'account'; csrf: string; username: string; status: Status }
@@ -59,6 +60,7 @@ export function SignIn({ state, notice, enter }: { state: AuthState; notice: str
   const [busy, setBusy] = useState(false)
   const [forgot, setForgot] = useState(false)
   const passkeys = state.passkeys && !!passkeyApi()
+  const landingRef = useScrollReveal<HTMLDivElement>()
 
   async function run(work: () => Promise<void>) {
     setBusy(true)
@@ -99,7 +101,11 @@ export function SignIn({ state, notice, enter }: { state: AuthState; notice: str
       { ...(credential as PublicKeyCredential).toJSON(), challenge_id: issued.challenge_id }))
   })
 
-  return <main className="sign-in"><div className="sign-card"><Brand hero />
+  return <main className="landing" ref={landingRef}><div className="landing-inner">
+    <header className="lp-header"><Brand /><LandingTop /></header>
+    <section className="lp-hero" aria-label="HTTPPhone portal">
+      <LandingHero />
+      <div className="sign-card" id="sign-in-card"><Brand hero />
     {mode === 'setup' ? <>
       <h1>Create your admin account</h1>
       <p className="muted">This server has no account yet. You will use this username and password (or a passkey) instead of pasting a key.</p>
@@ -152,6 +158,13 @@ export function SignIn({ state, notice, enter }: { state: AuthState; notice: str
           {state.setup_required ? 'Create an account instead' : 'Back to username and password'}</button>
       </div>
     </form>}
+      <p className="lp-signin-note">Self-hosted · your data stays on your own server</p>
+      </div>
+    </section>
+    <LandingFlow />
+    <LandingHow />
+    <LandingFeatures />
+    <LandingFooter />
   </div></main>
 }
 

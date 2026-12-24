@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>HTTPPhone — SMS and voice API powered by your own Android SIM</title>
-  <meta name="description" content="Self-host HTTPPhone to send and receive SMS, place calls through your Android SIM, and get signed webhooks. Try browser voice calls, WhatsApp handset testing, and the built-in simulator.">
+  <title>HTTPPhone — Unified SMS, voice and WhatsApp gateway</title>
+  <meta name="description" content="Self-host HTTPPhone to send and receive SMS, place calls through your Android SIM, and get signed webhooks. Includes browser voice calls and WhatsApp handset testing.">
   <meta name="theme-color" content="#ffffff">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <!-- GitHub Pages cannot send security headers, so the policy is declared here. Everything is served from this origin. -->
@@ -16,7 +16,7 @@
   <!-- Set this to HTTPPhone's public PhonePe Appstore listing URL once published. -->
   <meta name="android-appstore" content="">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="HTTPPhone — SMS and voice API powered by your own Android SIM">
+  <meta property="og:title" content="HTTPPhone — Unified SMS, voice and WhatsApp gateway">
   <meta property="og:description" content="One HTTP API, your own SIM, signed webhooks. Pair an Android phone and send SMS or place calls from your backend.">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="assets/favicon.png" type="image/png" sizes="128x128">
@@ -99,9 +99,9 @@
     <section class="hero" aria-labelledby="hero-title">
       <div class="wrap hero-grid">
         <div class="hero-copy">
-          <p class="hero-label"><svg class="i" aria-hidden="true"><use href="#i-smartphone"/></svg>Self-hosted SMS and voice API</p>
-          <h1 id="hero-title">Send texts and make calls <em>with your own SIM.</em></h1>
-          <p class="lede">Connect an Android phone to HTTPPhone. Send SMS and place calls from your backend, then get delivery and call updates through signed webhooks.</p>
+          <p class="hero-label"><svg class="i" aria-hidden="true"><use href="#i-smartphone"/></svg>Self-hosted communication gateway</p>
+          <h1 id="hero-title">One phone. One API. <em>Multiple communication services.</em></h1>
+          <p class="lede">Use your Android SIM for SMS and calls. Connect WhatsApp on the server and manage all three services from one portal.</p>
           <div class="cta-row">
             <a class="btn btn-primary btn-lg" href="#android-downloads"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Download for Android</a>
             <a class="btn btn-ghost btn-lg" href="#quickstart">Open portal</a>
@@ -185,8 +185,8 @@
           <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-webhook"/></svg></span><h3>Signed webhooks</h3><p>HMAC-SHA256 over a timestamp and the raw body. At-least-once delivery with bounded retries and a delivery ID to deduplicate.</p></article>
           <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-rotate-cw"/></svg></span><h3>Safe retries</h3><p>Every send carries an <code>Idempotency-Key</code>. Repeat it and you get the original job. Change the payload and you get a 409.</p></article>
           <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-user-check"/></svg></span><h3>Consent first</h3><p>Recipients are authorised before live traffic is sent, and marketing opt-outs always override earlier opt-ins.</p></article>
-          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg></span><h3>OTP and campaigns</h3><p>Try one-time codes and opt-in campaigns in the simulator. A paired Android phone can also send a test code through WhatsApp.</p></article>
-          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-layout-dashboard"/></svg></span><h3>Portal and simulator</h3><p>Logs with filters and paging, key management, phone pairing and webhook setup, plus a simulator so you can build without sending real traffic.</p></article>
+          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg></span><h3>OTP and campaigns</h3><p>Send one-time codes and opt-in campaigns through your paired Android phone via SMS or WhatsApp.</p></article>
+          <article class="card"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-layout-dashboard"/></svg></span><h3>Portal and phone controls</h3><p>Logs with filters and paging, key management, multi-phone pairing, per-device channel toggles, and webhook setup.</p></article>
         </div>
         <p class="routes"><strong>Also available</strong> <a href="docs/WHATSAPP-PHONE.md" data-doc="docs/WHATSAPP-PHONE.md">WhatsApp handset testing</a> <a href="docs/WEB-CALLS.md" data-doc="docs/WEB-CALLS.md">Browser voice calls</a> <a href="docs/INTEGRATIONS.md" data-doc="docs/INTEGRATIONS.md">Android Local Server for SMS</a></p>
       </div>
@@ -295,7 +295,7 @@ HTTPPHONE_PROVIDER=handset
                 <caption>Core endpoints</caption>
                 <thead><tr><th scope="col">Goal</th><th scope="col">Call</th></tr></thead>
                 <tbody>
-                  <tr><td>Send SMS or test WhatsApp</td><td><code>POST /v1/messages</code></td></tr>
+                  <tr><td>Send SMS or WhatsApp</td><td><code>POST /v1/messages</code> (or <code>/api/v1/sms/send</code> · <code>/api/v1/whatsapp/send</code>)</td></tr>
                   <tr><td>Place a SIM call or create a browser call link</td><td><code>POST /v1/calls</code></td></tr>
                   <tr><td>Track a job</td><td><code>GET /v1/activity/{sms|voice|whatsapp}/{id}</code></td></tr>
                   <tr><td>Cancel a queued job</td><td><code>POST /v1/activity/{channel}/{id}/cancel</code></td></tr>
@@ -421,7 +421,7 @@ HTTPPHONE_PROVIDER=handset
               <img class="download-logo" src="assets/apple-touch-icon.png" width="56" height="56" alt="">
               <div>
                 <h3 id="android-download-title">HTTPPhone for Android</h3>
-                <p class="download-note">Android 7 or later · 32-bit and 64-bit ARM</p>
+                <p class="download-note">Android 7 or later · ARM64 release</p>
               </div>
             </div>
             <div class="download-actions">
@@ -478,7 +478,7 @@ HTTPPHONE_PROVIDER=handset
       <div class="wrap">
         <div class="section-head">
           <h2 id="status-title">Project status</h2>
-          <p>Run HTTPPhone on your own server. Test with the built-in simulator or pair an Android phone with an active SIM to try live SMS and calls.</p>
+          <p>Run HTTPPhone on your own server and pair an Android phone with an active SIM for direct SMS and calls.</p>
         </div>
         <div class="status-grid">
           <div class="card">
@@ -486,7 +486,7 @@ HTTPPHONE_PROVIDER=handset
             <div class="rows">
               <div class="row-item"><span>SMS and calls through your Android SIM<small>Send and receive SMS, dial outbound calls, and track status in the portal or through signed webhooks.</small></span></div>
               <div class="row-item"><span>Workspace setup and API keys<small>Create the first account with the startup code, pair phones, and copy encrypted API key secrets again from the portal.</small></span></div>
-              <div class="row-item"><span>Activity, simulator and OTP<small>Browse SMS, voice and WhatsApp history with filters and pagination. Try API requests, one-time codes and opt-in campaigns in Test mode.</small></span></div>
+              <div class="row-item"><span>Activity and OTP<small>Browse SMS, voice and WhatsApp history with filters and pagination. Send API requests, one-time codes and opt-in campaigns through your paired phones.</small></span></div>
               <div class="row-item"><span><a href="docs/WHATSAPP-PHONE.md" data-doc="docs/WHATSAPP-PHONE.md">WhatsApp through a paired phone</a><small>Send test messages from the WhatsApp account signed in on the phone. Enable Android Accessibility and keep the phone and WhatsApp unlocked. Delivery and read receipts are unavailable.</small></span><span class="badge warn">Testing only</span></div>
               <div class="row-item"><span><a href="docs/WEB-CALLS.md" data-doc="docs/WEB-CALLS.md">Browser voice calls over HTTPS</a><small>Share a call link and test with the built-in echo agent. The optional AI agent needs a provider key. Live AI calls still need verification.</small></span><span class="badge warn">Preview</span></div>
             </div>
@@ -572,7 +572,7 @@ HTTPPHONE_PROVIDER=handset
         <div class="faq">
           <details>
             <summary>How are SMS and calls delivered?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
-            <div class="answer"><p>A paired Android phone sends SMS and dials through its SIM. Browser call links use the built-in echo agent or an optional AI agent. The simulator lets you test requests and webhooks without sending anything.</p></div>
+            <div class="answer"><p>A paired Android phone sends SMS and dials through its SIM. Browser call links use the built-in echo agent or an optional AI agent.</p></div>
           </details>
           <details>
             <summary>Can an AI agent speak through my SIM?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
@@ -603,12 +603,12 @@ HTTPPHONE_PROVIDER=handset
             <div class="answer"><p>In a SQLite database on the gateway you run: jobs, events, hashed keys, consent records and an audit log. Message text is kept for 30 days by default so you can read it in the portal (set it to 0 to clear it when a job finishes), and history expires after 30 days. An admin can erase one number's data on request. Nothing is sent to a third party unless you enable an optional route.</p></div>
           </details>
           <details>
-            <summary>Can I try it without a phone?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
-            <div class="answer"><p>Yes. The simulator provider runs the whole flow locally with no carrier traffic, so you can build and test your integration first, then switch the provider to <code>handset</code>.</p></div>
+            <summary>Can I try browser calls without a SIM?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+            <div class="answer"><p>Yes. Browser call links (<code>web</code> provider) work over HTTPS without a phone SIM, while SMS and SIM calls require a paired Android phone.</p></div>
           </details>
           <details>
             <summary>Is it production-ready?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
-            <div class="answer"><p>It is a pilot. The simulator flows and automated tests pass, while carrier acceptance on physical devices and a hosted multi-tenant release are still ahead. Start with a consented test number and review the <a href="#status">project status</a> first.</p></div>
+            <div class="answer"><p>It is a pilot. Automated tests pass, while carrier acceptance on physical devices and a hosted multi-tenant release are still ahead. Start with a consented test number and review the <a href="#status">project status</a> first.</p></div>
           </details>
         </div>
       </div>

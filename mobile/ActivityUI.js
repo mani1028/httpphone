@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, Modal, NativeModules, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { Icon } from './Icons'
-import { AMBER, AMBER_SOFT, DANGER, DANGER_SOFT, BRAND, BRAND_SOFT, INK, LINE, MUTED } from './theme'
+import { AMBER, AMBER_SOFT, CARD_PADDING, DANGER, DANGER_SOFT, BRAND, BRAND_SOFT, INK, LINE, MUTED, SECTION_GAP } from './theme'
 
 const gateway = NativeModules.PhoneGateway
 
@@ -39,8 +39,8 @@ const RANGES = [['today', 'Today'], ['7d', '7 days'], ['30d', '30 days'], ['all'
 
 const STATUS_LABEL = {
   pending: 'Pending', sent: 'Sent', delivered: 'Delivered', failed: 'Failed', forwarded: 'Forwarded', queued: 'Queued',
-  ringing: 'Ringing', answered: 'Answered', completed: 'Completed', dispatching: 'Dispatching',
-  provider_accepted: 'Provider Accepted', unknown: 'Unknown', cancelled: 'Cancelled', expired: 'Expired',
+  ringing: 'Dialing', answered: 'Line active', completed: 'Completed', dispatching: 'Dispatching',
+  provider_accepted: 'Accepted', unknown: 'Unknown', cancelled: 'Cancelled', expired: 'Expired',
 }
 const GOOD = new Set(['delivered', 'answered', 'completed', 'forwarded'])
 const NEUTRAL = new Set(['cancelled', 'expired', 'unknown'])
@@ -344,10 +344,30 @@ export function ActivityList({ kind }) {
   )
 }
 
+// Privacy header for the Activity tab: only this phone's jobs, masked numbers, no message text.
+export function ActivityPrivacyNote() {
+  return (
+    <Text style={styles.privacy}>Only jobs this phone handled. Numbers are masked and message text is never stored or shown on the handset.</Text>
+  )
+}
+
+// Space "About unknown" card: a job whose result was never reported because
+// the phone went quiet mid-job. Re-sending with a new idempotency key risks a duplicate.
+export function UnknownExplainer() {
+  return (
+    <View style={styles.unknown}>
+      <Text style={styles.unknownTitle}>About “unknown”</Text>
+      <Text style={styles.unknownCopy}>
+        This phone went quiet mid-job, so the gateway can’t tell if that SMS was sent. Don’t re-send from the portal with a new idempotency key — the original key protects you from a duplicate.
+      </Text>
+    </View>
+  )
+}
+
 const styles = StyleSheet.create({
-  card: { backgroundColor: 'white', borderRadius: 22, borderWidth: 1, borderColor: LINE, padding: 18, marginBottom: 14 },
+  card: { backgroundColor: 'white', borderRadius: 22, borderWidth: 1, borderColor: LINE, padding: CARD_PADDING, marginBottom: SECTION_GAP },
   historyHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 6 },
-  title: { color: INK, fontSize: 18, fontWeight: '700', letterSpacing: -0.3 },
+  title: { color: INK, fontSize: 16, fontWeight: '700', letterSpacing: -0.2 },
   refreshButton: { minHeight: 44, paddingHorizontal: 6, justifyContent: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
   chip: {
@@ -397,6 +417,10 @@ const styles = StyleSheet.create({
   pillTextGood: { color: BRAND },
   pillTextBad: { color: DANGER },
   empty: { color: MUTED, fontSize: 14, lineHeight: 21, paddingVertical: 8 },
+  privacy: { color: MUTED, fontSize: 13, lineHeight: 19, marginBottom: 12 },
+  unknown: { backgroundColor: '#eef0f3', borderRadius: 16, padding: CARD_PADDING, marginBottom: SECTION_GAP },
+  unknownTitle: { color: INK, fontSize: 15, fontWeight: '700', marginBottom: 4 },
+  unknownCopy: { color: MUTED, fontSize: 13, lineHeight: 19 },
   link: { color: BRAND, fontWeight: '700', fontSize: 14, paddingVertical: 8 },
   errorBox: { backgroundColor: DANGER_SOFT, borderRadius: 12, padding: 12, marginBottom: 8 },
   errorText: { color: DANGER, fontSize: 13 },

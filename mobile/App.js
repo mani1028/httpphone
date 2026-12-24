@@ -1,26 +1,31 @@
 import React, { useEffect, useState } from 'react'
 import {
-  Alert, AppState, NativeModules, Pressable, SafeAreaView,
-  ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
+  Alert, AppState, Modal, NativeModules, Pressable, SafeAreaView,
+  ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, View,
 } from 'react-native'
 
-import { ActivityList } from './ActivityUI'
+import { visibleRefresh } from './visibleRefresh'
 import { LogoSplash, Wordmark } from './LogoMark'
 import { Icon } from './Icons'
 import { StatGrid, TabIntro } from './StatsUI'
-import { WhatsAppTab } from './WhatsAppUI'
-import { DANGER } from './theme'
+import { ActivityList } from './ActivityUI'
+import { WhatsAppCard } from './WhatsAppUI'
+import { CARD_PADDING, DANGER, SECTION_GAP, SPACE } from './theme'
 import {
-  SetupScreen, SetupChecklist, SetupReminder, SmsLimitBanner, SmsSafetyCard,
-  ensureStartPermissions, grantAll, grantItem, missingItems,
+  SetupScreen, SetupChecklist, SetupReminder, PortalQuickSetup, portalFeaturesPending, SmsLimitBanner, SmsSafetyCard,
+  ensureStartPermissions, grantAll, grantItem,
+  missingPermissionTitles, usePermissionRows,
 } from './SetupUI'
+import { TestLabCard } from './TestLabCard'
+import { SipDialerTab } from './SipDialerUI'
 
 const gateway = NativeModules.PhoneGateway
 
 const emptyPhone = {
   paired: false, running: false, autostart: false, workspace: '', state: 'Gateway stopped',
   emulator: false, lanHttpAllowed: false, suggestedServer: '', server: '', startedAt: 0, lastSyncAt: 0, jobsHandled: 0,
-  charging: false, online: true, batteryUnrestricted: true, deviceName: '',
+  charging: false, online: true, batteryUnrestricted: true, batteryLevel: -1, deviceName: '',
+  versionName: '', versionCode: 0, releaseBuild: false, sdk: 0,
   deviceLabel: 'Android 01', networkLabel: '—', selectedSim: 1, simNumber: '', simLabel: 'Primary SIM',
   simReady: false, sims: [], todayTotal: 0, todayAnswered: 0, todayUnanswered: 0, todayTalkMinutes: 0,
   todaySmsSent: 0, todaySmsFailed: 0, todaySmsDelivered: 0, todaySmsInbound: 0,
@@ -70,6 +75,125 @@ function channelListText(phone, forCopy = false) {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
+function timeAgo(epochMs) {
+  if (!epochMs) return '—'
+  const seconds = Math.max(0, Math.floor((Date.now() - epochMs) / 1000))
+  if (seconds < 60) return seconds + ' s ago'
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return minutes + ' min ago'
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return hours + ' h ago'
+  return Math.floor(hours / 24) + ' d ago'
+}
+
+function clockTime(epochMs) {
+  try {
+    return new Date(epochMs).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+  } catch (_) {
+    return ''
+  }
+}
+
+// The workspace roster (phones, per-phone SMS share). Refreshed only when SMS is enabled on this phone.
+function useSmsShare(phone) {
+  const [share, setShare] = useState(null)
+  const hasSms = enabledSet(phone).has('sms')
+  useEffect(() => {
+    if (!hasSms || !phone.paired) {
+      setShare(null)
+      return undefined
+    }
+    let alive = true
+    const stop = visibleRefresh(AppState, async () => {
+      try {
+        const next = await gateway.workspacePhones()
+        if (alive) setShare(next)
+      } catch (_) {
+        if (alive) setShare(null)
+      }
+    }, 20000)
+    return () => { alive = false; stop() }
+  }, [phone.running, phone.paired, hasSms])
+  return share
+}
+
+// The 5 pairing steps, end to end. The at prop is the step the user is on now (1-5).
+function PairSteps({ at }) {
+  const steps = [
+    { n: 1, where: 'Portal', what: 'Generate the code' },
+    { n: 2, where: 'Phone', what: 'Address + code' },
+    { n: 3, where: 'Phone', what: 'Permissions' },
+    { n: 4, where: 'Phone', what: 'Start gateway' },
+    { n: 5, where: 'Portal', what: 'Phone shows Online' },
+  ]
+  return (
+    <View style={styles.steps}>
+      <Text style={styles.stepsTitle}>Pairing, end to end — 5 steps</Text>
+      {steps.map(step => (
+        <View key={step.n} style={styles.stepRow}>
+          <View style={[styles.stepDot, at === step.n && styles.stepDotNow, at > step.n && styles.stepDotDone]}>
+            <Text style={[styles.stepDotText, (at === step.n || at > step.n) && styles.stepDotTextOn]}>{step.n}</Text>
+          </View>
+          <Text style={[styles.stepText, at === step.n && styles.stepTextNow]}>{step.where} — {step.what}</Text>
+        </View>
+      ))}
+    </View>
+  )
+}
+
+function ThisPhoneCard({ phone }) {
+  const share = useSmsShare(phone)
+  const enabled = enabledSet(phone)
+  const hasSms = enabled.has('sms')
+  const hasVoice = enabled.has('voice')
+  const perMinute = (share && share.smsPerMinute) || phone.smsCap || 15
+  const smsRate = phone.smsOff ? 'Full SIM (Off)' : `${perMinute}/min of ${phone.smsServerCap || 15}/min`
+  const battery = phone.batteryLevel >= 0
+    ? phone.batteryLevel + '%' + (phone.charging ? ' · charging' : '')
+    : phone.batteryUnrestricted ? 'Unrestricted' : 'Optimized'
+  const paused = hasSms && phone.smsResumeAt > 0
+  return (
+    <View style={styles.card}>
+      <Text style={styles.sectionTitle}>This phone</Text>
+      {!!phone.workspace && (
+        <View style={styles.row}>
+          <Text style={styles.rowLabel}>Workspace</Text>
+          <Text style={styles.rowValue}>{phone.workspace}</Text>
+        </View>
+      )}
+      <View style={styles.row}>
+        <Text style={styles.rowLabel}>Channels</Text>
+        <Text style={styles.rowValue}>{channelListText(phone)}</Text>
+      </View>
+      {(hasSms || hasVoice) && (
+        <View style={styles.row}>
+          <Text style={styles.rowLabel}>SIM</Text>
+          <Text style={styles.rowValue}>{phone.simLabel || `SIM ${phone.selectedSim || 1}`}</Text>
+        </View>
+      )}
+      {hasSms && (
+        <View style={styles.row}>
+          <Text style={styles.rowLabel}>SMS rate</Text>
+          <Text style={styles.rowValue}>{smsRate}</Text>
+        </View>
+      )}
+      <View style={styles.row}>
+        <Text style={styles.rowLabel}>Last pull</Text>
+        <Text style={styles.rowValue}>{timeAgo(phone.lastSyncAt)}</Text>
+      </View>
+      <View style={styles.row}>
+        <Text style={styles.rowLabel}>Battery</Text>
+        <Text style={styles.rowValue}>{battery}</Text>
+      </View>
+      {paused && (
+        <Text accessibilityRole="alert" style={styles.bannerNote}>
+          Paused — SMS limit, resumes {clockTime(phone.smsResumeAt)}. Queued messages resume automatically.
+        </Text>
+      )}
+    </View>
+  )
+}
+
 function Header({ onSettings }) {
   return (
     <View style={styles.header}>
@@ -85,7 +209,8 @@ function Header({ onSettings }) {
 }
 
 function Hero({ phone }) {
-  const online = phone.running && /online|ready|sending|dialing/i.test(phone.state || '')
+  const state = phone.state || ''
+  const online = phone.running && (/online|ready|sending|dialing/i.test(state) || /^connecting/i.test(state))
   const channels = channelListText(phone, true)
   const title = !phone.paired
     ? 'Pair to begin'
@@ -119,11 +244,11 @@ function Hero({ phone }) {
       <View style={styles.heroMeta}>
         <View style={styles.heroMetaCol}>
           <Text style={styles.heroMetaLabel}>Device</Text>
-          <Text style={styles.heroMetaValue}>{phone.deviceLabel || 'Android 01'}</Text>
+          <Text style={styles.heroMetaValue} numberOfLines={1}>{phone.deviceLabel || 'Android 01'}</Text>
         </View>
         <View style={styles.heroMetaCol}>
           <Text style={styles.heroMetaLabel}>Network</Text>
-          <Text style={styles.heroMetaValue}>{phone.networkLabel || '—'}</Text>
+          <Text style={styles.heroMetaValue} numberOfLines={1}>{phone.networkLabel || '—'}</Text>
         </View>
       </View>
     </View>
@@ -133,9 +258,7 @@ function Hero({ phone }) {
 function ActivityGrid({ phone }) {
   const cells = [
     { label: 'Total calls', value: String(phone.todayTotal || 0), icon: 'phone' },
-    { label: 'Answered', value: String(phone.todayAnswered || 0), icon: 'received' },
-    { label: 'Unanswered', value: String(phone.todayUnanswered || 0), icon: 'close', tone: phone.todayUnanswered ? 'bad' : 'brand' },
-    { label: 'Talk time', value: `${phone.todayTalkMinutes || 0}m`, icon: 'clock' },
+    { label: 'Active or ended', value: String(phone.todayAnswered || 0), icon: 'received' },
   ]
   return (
     <View style={styles.block}>
@@ -164,15 +287,49 @@ function ActionButton({ title, onPress, disabled, tone = 'stop' }) {
   )
 }
 
-function TabBar({ tab, setTab, phone }) {
+// Activity tab: only jobs this phone handled, scoped to the channels enabled
+// on this phone (falling back to all if none known yet). Numbers are masked;
+// message text is never stored or shown on the handset.
+function ActivityTab({ phone }) {
   const enabled = enabledSet(phone)
+  const allKinds = [
+    { id: 'messages', channel: 'sms', label: 'Messages' },
+    { id: 'calls', channel: 'voice', label: 'Calls' },
+    { id: 'whatsapp', channel: 'whatsapp', label: 'WhatsApp' },
+  ]
+  const kinds = enabled.size ? allKinds.filter(item => enabled.has(item.channel)) : allKinds
+  const [kind, setKind] = useState(() => kinds[0]?.id || 'messages')
+  useEffect(() => {
+    if (!kinds.some(item => item.id === kind)) setKind(kinds[0]?.id || 'messages')
+  }, [phone.channelsEnabled.join(','), kind])
+  return (
+    <View>
+      <TabIntro icon="queue" title="Activity" copy="Last 30 days · numbers masked" />
+      <View style={styles.kindRow}>
+        {kinds.map(item => (
+          <Pressable
+            key={item.id}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: kind === item.id }}
+            onPress={() => setKind(item.id)}
+            style={[styles.kindChip, kind === item.id && styles.kindChipOn]}
+          >
+            <Text style={[styles.kindChipText, kind === item.id && styles.kindChipTextOn]}>{item.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <ActivityList kind={kind} />
+    </View>
+  )
+}
+
+function TabBar({ tab, setTab, phone }) {
   const tabs = [
     { id: 'home', label: 'Home', icon: 'home' },
-    enabled.has('sms') && { id: 'messages', label: 'Messages', icon: 'mail' },
-    enabled.has('voice') && { id: 'calls', label: 'Calls', icon: 'phone' },
-    enabled.has('whatsapp') && { id: 'whatsapp', label: 'WhatsApp', icon: 'chat' },
+    { id: 'dialer', label: 'Dialer', icon: 'phone' },
+    { id: 'activity', label: 'Activity', icon: 'queue' },
     { id: 'settings', label: 'Settings', icon: 'settings' },
-  ].filter(Boolean)
+  ]
   return (
     <View style={styles.tabBar}>
       {tabs.map(item => {
@@ -194,20 +351,10 @@ function TabBar({ tab, setTab, phone }) {
   )
 }
 
-const PHONE_SERVICES = [
-  { id: 'sms', title: 'SMS' },
-  { id: 'voice', title: 'Voice' },
-  { id: 'whatsapp', title: 'WhatsApp' },
-]
-
-function PairPanel({ phone, server, code, notice, busy, setServer, setCode, onPair }) {
-  const [selection, setSelection] = useState(null)
-  const toggle = id => setSelection(current => current?.includes(id)
-    ? current.filter(item => item !== id) : [...(current || []), id])
-  const validSelection = selection === null || selection.length > 0
+function PairPanel({ phone, server, code, notice, busy, setServer, setCode, onConnect }) {
   return <View style={styles.card}>
-      <Text style={styles.sectionTitle}>Connect this phone</Text>
-      <Text style={styles.hint}>In your HTTPPhone portal, open Phones → Add phone. Enter the server address and the 8-digit code here.</Text>
+      <Text style={styles.sectionTitle}>Connect to your portal</Text>
+      <Text style={styles.hint}>In the HTTP portal open Phone gateway → Pair a phone. Paste the site URL and code here — one step pairs and starts the gateway.</Text>
       <Text style={styles.fieldLabel}>Server address</Text>
       <TextInput
         accessibilityLabel="Server address"
@@ -220,12 +367,6 @@ function PairPanel({ phone, server, code, notice, busy, setServer, setCode, onPa
         placeholderTextColor="#9ca3af"
         style={styles.input}
       />
-      <Text style={styles.hint}>
-        {phone.lanHttpAllowed
-          ? (phone.emulator ? 'Wi-Fi test build. Use http://10.0.2.2:8000 to reach your Mac from this emulator.'
-            : 'Wi-Fi test build. Use the private HTTP address shown in the portal and stay on the same Wi-Fi.')
-          : 'This build requires HTTPS. For a private HTTP Wi-Fi test, install the Wi-Fi test APK from your portal.'}
-      </Text>
       <Text style={styles.fieldLabel}>Pairing code</Text>
       <TextInput
         accessibilityLabel="Pairing code"
@@ -236,90 +377,16 @@ function PairPanel({ phone, server, code, notice, busy, setServer, setCode, onPa
         placeholderTextColor="#9ca3af"
         style={[styles.input, styles.codeInput]}
       />
-      <Text style={styles.fieldLabel}>Services on this phone</Text>
-      <Text style={styles.hint}>Pick only the services this phone should handle. The pairing code must allow them.</Text>
-      <View style={styles.serviceChoices}>
-        {[['sms', 'SMS only'], ['voice', 'Calls only']].map(([id, title]) => (
-          <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: selection?.length === 1 && selection[0] === id }}
-            disabled={busy} onPress={() => setSelection([id])} style={styles.serviceChoice}>
-            <Text style={styles.serviceChoiceText}>{title}</Text>
-          </Pressable>
-        ))}
-      </View>
-      <View style={styles.serviceChoices}>
-        {PHONE_SERVICES.map(({ id, title }) => {
-          const selected = selection?.includes(id) === true
-          return (
-            <Pressable
-              key={id}
-              accessibilityRole="checkbox"
-              accessibilityLabel={title}
-              accessibilityState={{ checked: selected }}
-              disabled={busy}
-              onPress={() => toggle(id)}
-              style={[styles.serviceChoice, selected && styles.serviceChoiceOn]}
-            >
-              <Text style={[styles.serviceChoiceText, selected && styles.serviceChoiceTextOn]}>{title}</Text>
-            </Pressable>
-          )
-        })}
-      </View>
-      <Pressable accessibilityRole="button" accessibilityState={{ selected: selection === null }}
-        disabled={busy} onPress={() => setSelection(null)}
-        style={[styles.serviceChoice, selection === null && styles.serviceChoiceOn]}>
-        <Text style={[styles.serviceChoiceText, selection === null && styles.serviceChoiceTextOn]}>Use portal settings</Text>
-      </Pressable>
-      <Text style={styles.hint}>{selection === null ? 'Using services configured in the portal. Reconnect keeps existing services.' :
-        validSelection ? 'Only the services allowed by both your selection and the code will be enabled.' :
-          'Select a service or use portal settings to continue.'}</Text>
       <ActionButton
-        title={busy ? 'Pairing…' : 'Pair phone'}
+        title={busy ? 'Connecting…' : 'Connect & start gateway'}
         tone="start"
-        disabled={busy || ![6, 8].includes(code.length) || !server.trim() || !validSelection}
-        onPress={() => onPair(selection)}
+        disabled={busy || ![6, 8].includes(code.length) || !server.trim()}
+        onPress={onConnect}
       />
       {!!notice && <Text accessibilityRole="alert" style={styles.error}>{notice}</Text>}
     </View>
 }
 
-function MessagesTab({ phone }) {
-  return (
-    <>
-      <TabIntro
-        icon="mail"
-        title="Messages"
-        copy="Sent through your connected SIM. Queue them with POST /v1/messages and provider handset."
-      />
-      <StatGrid items={[
-        { label: 'Sent today', value: phone.todaySmsSent || 0, icon: 'sent' },
-        { label: 'Delivered', value: phone.todaySmsDelivered || 0, icon: 'check' },
-        { label: 'Failed', value: phone.todaySmsFailed || 0, icon: 'alert', tone: phone.todaySmsFailed ? 'bad' : 'quiet' },
-        { label: 'Inbound synced', value: phone.todaySmsInbound || 0, icon: 'received', tone: 'quiet' },
-      ]} />
-      <SmsLimitBanner phone={phone} />
-      <ActivityList kind="messages" />
-    </>
-  )
-}
-
-function CallsTab({ phone }) {
-  return (
-    <>
-      <TabIntro
-        icon="phone"
-        title="Calls"
-        copy="Outbound calls use your connected SIM unless a job sets sim_slot."
-      />
-      <StatGrid items={[
-        { label: 'Answered today', value: phone.todayAnswered || 0, icon: 'received' },
-        { label: 'Missed today', value: phone.todayUnanswered || 0, icon: 'close', tone: phone.todayUnanswered ? 'bad' : 'quiet' },
-        { label: 'Talk time', value: `${phone.todayTalkMinutes || 0}m`, icon: 'clock' },
-        { label: 'Jobs this run', value: phone.jobsHandled || 0, icon: 'hash', tone: 'quiet' },
-      ]} />
-      <ActivityList kind="calls" />
-    </>
-  )
-}
 
 // Which SIM sends SMS and places calls. Chosen once here and used everywhere, so no other screen needs a picker.
 function SimCard({ phone, busy, onSelect }) {
@@ -365,6 +432,14 @@ function SimCard({ phone, busy, onSelect }) {
           )
         })}
       </View>
+      {detected.length > 0 && [1, 2].some(slot => !detected.some(sim => sim.slot === slot)) && (
+        <Text style={styles.copy}>
+          A SIM slot that is not inserted shows as Not detected and cannot be selected. Jobs set to that SIM fail with ‘SIM missing’ — the app never silently sends from the other SIM.
+        </Text>
+      )}
+      {!!phone.simNumber && (
+        <Text style={styles.copy}>Selected SIM: {phone.simLabel}{phone.simNumber ? ' · ' + phone.simNumber : ''}</Text>
+      )}
     </View>
   )
 }
@@ -375,16 +450,15 @@ function WorkspacePhones({ phone }) {
   const [failed, setFailed] = useState('')
   useEffect(() => {
     let alive = true
-    const load = () => {
-      if (AppState.currentState !== 'active') return
-      void gateway.workspacePhones()
-        .then(next => { if (alive) { setRoster(next); setFailed('') } })
-        .catch(error => { if (alive) setFailed(error?.message || 'Could not load the phone list') })
-    }
-    load()
-    const timer = setInterval(load, 20000)
-    const wake = AppState.addEventListener('change', state => { if (state === 'active') load() })
-    return () => { alive = false; clearInterval(timer); wake.remove() }
+    const stop = visibleRefresh(AppState, async () => {
+      try {
+        const next = await gateway.workspacePhones()
+        if (alive) { setRoster(next); setFailed('') }
+      } catch (error) {
+        if (alive) setFailed(error?.message || 'Could not load the phone list')
+      }
+    }, 20000)
+    return () => { alive = false; stop() }
   }, [phone.running])
   if (roster && roster.phones.length < 2 && !failed) return null
   return (
@@ -425,18 +499,35 @@ function SettingsToggle({ title, summary, expanded, onPress }) {
   )
 }
 
-function SettingsTab({ phone, busy, onStop, onStart, onForget, onFix, onSmsCap, onSelectSim, onConnectionSettings }) {
+function SettingsTab({ phone, busy, onStop, onStart, onForget, onFix, onAllowAll, onSmsCap, onSelectSim, onSetAutostart }) {
   const enabled = enabledSet(phone)
   const [showPermissions, setShowPermissions] = useState(null)
   const [showWorkspace, setShowWorkspace] = useState(false)
-  const [showCallConnection, setShowCallConnection] = useState(false)
-  const missing = missingItems(phone).length
-  const permissionsOpen = showPermissions ?? (missing > 0)
+  const { rows: permissionRows } = usePermissionRows(phone)
+  const missing = missingPermissionTitles(permissionRows)
+  const permissionsOpen = showPermissions ?? (missing.length > 0)
+  const startBlocked = !phone.setupRequiredReady
+  const buildLine = phone.versionName
+    ? 'build ' + phone.versionName + ' (' + phone.versionCode + ') · ' + (phone.releaseBuild ? 'release' : 'debug')
+    : 'build unknown'
+  const serviceChips = [
+    { id: 'sms', label: 'SMS', on: enabled.has('sms') },
+    { id: 'voice', label: 'Calls', on: enabled.has('voice') },
+    { id: 'whatsapp', label: 'WhatsApp', on: enabled.has('whatsapp') },
+  ]
+  const settingsCopy = [phone.deviceLabel, phone.workspace].filter(Boolean).join(' · ')
   return (
     <>
-      <View style={styles.settingsHeading}>
-        <Text accessibilityRole="header" style={styles.settingsTitle}>Settings</Text>
-        <Text style={styles.settingsMeta}>{phone.deviceLabel}{phone.workspace ? ` · ${phone.workspace}` : ''}</Text>
+      <TabIntro icon="settings" title="Settings" copy={settingsCopy || 'This phone'} />
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>Connection &amp; pairing</Text>
+        <View style={styles.row}><Text style={styles.rowLabel}>Workspace</Text><Text style={styles.rowValue}>{phone.workspace || '—'}</Text></View>
+        <View style={styles.row}><Text style={styles.rowLabel}>Server</Text><Text style={[styles.rowValue, styles.addressValue]} numberOfLines={1}>{phone.server || '—'}</Text></View>
+        <View style={styles.row}><Text style={styles.rowLabel}>App</Text><Text style={styles.rowValue}>{buildLine}</Text></View>
+        <ActionButton title="Enter a new pairing code" tone="start" disabled={busy} onPress={() => Alert.alert('Enter a new pairing code?', 'This removes the current pairing from this phone and the portal. Pair again with a fresh 8-digit code.', [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Remove pairing', style: 'destructive', onPress: onForget },
+        ], { cancelable: true })} />
       </View>
       <View style={[styles.card, styles.gatewaySettings]}>
         <View style={styles.settingsGatewayHeader}>
@@ -446,45 +537,72 @@ function SettingsTab({ phone, busy, onStop, onStart, onForget, onFix, onSmsCap, 
             <Text style={styles.settingsMeta}>{phone.state}</Text>
           </View>
         </View>
-        <Text style={styles.settingsChannels}>{phone.channelsKnown ? `Services · ${channelListText(phone)}` : 'Syncing services from the portal…'}</Text>
+        <View style={styles.serviceChips}>
+          {serviceChips.map(chip => (
+            <View key={chip.id} style={[styles.serviceChip, chip.on && styles.serviceChipOn]}>
+              <Text style={[styles.serviceChipText, chip.on && styles.serviceChipTextOn]}>{chip.label} · {chip.on ? 'On' : 'Off'}</Text>
+            </View>
+          ))}
+        </View>
+        <Text style={styles.hint}>Channels are configured in the portal under Phones.</Text>
         {phone.running
           ? <ActionButton title="Stop gateway" disabled={busy} onPress={onStop} />
-          : <ActionButton title="Start gateway" tone="start" disabled={busy} onPress={onStart} />}
+          : <ActionButton title="Start gateway" tone="start" disabled={busy || startBlocked} onPress={onStart} />}
+        {startBlocked && !phone.running && (
+          <Text accessibilityRole="alert" style={styles.error}>
+            Allow required permissions below before starting.
+          </Text>
+        )}
       </View>
       <View style={styles.card}>
-        <SettingsToggle title="Permissions and background access"
-          summary={missing ? `${missing} ${missing === 1 ? 'setting needs' : 'settings need'} attention` : 'All checks passed'}
+        <SettingsToggle title="Permissions"
+          summary={missing.length
+            ? missing.length + ' ' + (missing.length === 1 ? 'permission needs' : 'permissions need') + ' attention'
+            : (portalFeaturesPending(phone).length
+              ? portalFeaturesPending(phone).length + ' optional portal setup item' + (portalFeaturesPending(phone).length === 1 ? '' : 's')
+              : 'All required checks passed')}
           expanded={permissionsOpen} onPress={() => setShowPermissions(!permissionsOpen)} />
-        {permissionsOpen && <SetupChecklist phone={phone} busy={busy} onFix={onFix} />}
+        {permissionsOpen && <SetupChecklist phone={phone} busy={busy} onFix={onFix} embedded />}
+        {!permissionsOpen && portalFeaturesPending(phone).length > 0 && (
+          <PortalQuickSetup phone={phone} busy={busy} onFix={onFix} />
+        )}
+        <ActionButton title={busy ? 'Working…' : missing.length === 0 ? 'Everything allowed' : 'Allow all'} tone="start" disabled={busy || missing.length === 0} onPress={onAllowAll} />
       </View>
+      {enabled.has('whatsapp') && <WhatsAppCard phone={phone} />}
       {(enabled.has('sms') || enabled.has('voice')) && <SimCard phone={phone} busy={busy} onSelect={onSelectSim} />}
-      {enabled.has('voice') && <View style={styles.card}>
-        <SettingsToggle title="Call connection" summary={phone.online ? 'Phone network connected' : 'Phone network offline'}
-          expanded={showCallConnection} onPress={() => setShowCallConnection(!showCallConnection)} />
-        {showCallConnection && <>
-          <Text style={styles.settingsMeta}>For SIM + AI calls, pair your phone with the Bluetooth bridge and enable Phone calls for that device. The portal tracks the call.</Text>
-          <ActionButton title="Open Bluetooth settings" disabled={busy} onPress={() => onConnectionSettings('bluetooth')} />
-          <ActionButton title="Open internet settings" disabled={busy} onPress={() => onConnectionSettings('internet')} />
-        </>}
-      </View>}
       {enabled.has('sms') && <SmsSafetyCard phone={phone} busy={busy} onChange={onSmsCap} />}
       <View style={styles.card}>
-        <SettingsToggle title="Connection details" expanded={showWorkspace} onPress={() => setShowWorkspace(!showWorkspace)} />
+        <View style={styles.switchRow}>
+          <View style={styles.switchCopy}>
+            <Text style={styles.switchTitle}>Restart after reboot</Text>
+            <Text style={styles.settingsMeta}>Automatically restart the gateway after device reboot.</Text>
+          </View>
+          <Switch
+            accessibilityRole="switch"
+            accessibilityLabel="Restart after reboot"
+            value={phone.autostart}
+            disabled={busy}
+            onValueChange={onSetAutostart}
+            trackColor={{ false: '#e5e7eb', true: BRAND }}
+            thumbColor="white"
+          />
+        </View>
+      </View>
+      <View style={styles.card}>
+        <SettingsToggle title="Device &amp; workspace" expanded={showWorkspace} onPress={() => setShowWorkspace(!showWorkspace)} />
         {showWorkspace && <>
           <View style={styles.row}><Text style={styles.rowLabel}>Model</Text><Text style={styles.rowValue}>{phone.deviceName || '—'}</Text></View>
           <View style={styles.row}><Text style={styles.rowLabel}>Network</Text><Text style={styles.rowValue}>{phone.networkLabel}</Text></View>
-          <View style={styles.row}><Text style={styles.rowLabel}>Server</Text><Text style={styles.rowValue}>{phone.server || '—'}</Text></View>
-          <View style={styles.row}><Text style={styles.rowLabel}>Restart after reboot</Text><Text style={styles.rowValue}>{phone.autostart ? 'On' : 'Off'}</Text></View>
           <WorkspacePhones phone={phone} />
         </>}
       </View>
       <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy }} disabled={busy}
         style={[styles.disconnectButton, busy && styles.disabled]}
-        onPress={() => Alert.alert('Forget this phone?', 'This stops the gateway on this phone. You’ll need a new pairing code from the portal to reconnect.', [
+        onPress={() => Alert.alert('Unpair this phone?', 'This stops the gateway and removes the phone from the portal.', [
           { text: 'Cancel', style: 'cancel' },
-          { text: 'Forget phone', style: 'destructive', onPress: onForget },
+          { text: 'Unpair phone', style: 'destructive', onPress: onForget },
         ], { cancelable: true })}>
-        <Text style={styles.disconnectText}>Forget this phone</Text>
+        <Text style={styles.disconnectText}>Unpair phone</Text>
       </Pressable>
     </>
   )
@@ -497,6 +615,9 @@ export default function App() {
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [tab, setTab] = useState('home')
+  // Live per-permission states, for the Start-gateway disabled reason on Home.
+  const { rows: permissionRows } = usePermissionRows(phone)
+  const startMissing = missingPermissionTitles(permissionRows)
   // Avoid flashing the pairing form before the first native status arrives.
   const [loaded, setLoaded] = useState(!gateway)
 
@@ -517,50 +638,16 @@ export default function App() {
   }
 
   useEffect(() => {
-    let timer
-    let inFlight = false
-    let stopped = false
-    const refresh = async () => {
-      if (stopped || inFlight || (AppState.currentState && AppState.currentState !== 'active')) return
-      inFlight = true
-      try { await update() } catch { /* Next visible tick retries. */ } finally {
-        inFlight = false
-        if (!stopped && AppState.currentState === 'active') timer = setTimeout(refresh, 1500)
-      }
-    }
-    const wake = AppState.addEventListener('change', state => {
-      clearTimeout(timer)
-      if (state === 'active') void refresh()
-    })
-    void refresh()
+    const stop = visibleRefresh(AppState, () => update().catch(() => {}), 5000)
     const fallback = setTimeout(() => setLoaded(true), 4000)
-    return () => { stopped = true; clearTimeout(timer); clearTimeout(fallback); wake.remove() }
+    return () => { stop(); clearTimeout(fallback) }
   }, [])
 
-  // Keep capabilities synced with the portal even while the gateway service is stopped.
+  // Keep capabilities synced with the portal while Settings is open and the gateway service is stopped.
   useEffect(() => {
-    if (!gateway || !phone.paired || phone.running || !phone.online) return
-    const sync = () => {
-      if (AppState.currentState !== 'active') return
-      void gateway.workspacePhones().then(() => update()).catch(() => {})
-    }
-    sync()
-    const timer = setInterval(sync, 10000)
-    const wake = AppState.addEventListener('change', state => { if (state === 'active') sync() })
-    return () => { clearInterval(timer); wake.remove() }
-  }, [phone.paired, phone.running, phone.online])
-
-  // If a capability is removed in the portal while viewing its tab, return to Home immediately.
-  useEffect(() => {
-    const enabled = enabledSet(phone)
-    if (
-      (tab === 'messages' && !enabled.has('sms')) ||
-      (tab === 'calls' && !enabled.has('voice')) ||
-      (tab === 'whatsapp' && !enabled.has('whatsapp'))
-    ) {
-      setTab('home')
-    }
-  }, [tab, phone.channelsEnabled])
+    if (!gateway || !phone.paired || phone.running || !phone.online || tab !== 'settings') return
+    return visibleRefresh(AppState, () => gateway.workspacePhones().then(() => update()).catch(() => {}), 15000)
+  }, [phone.paired, phone.running, phone.online, tab])
 
   async function perform(work) {
     setBusy(true)
@@ -597,7 +684,11 @@ export default function App() {
           <PairPanel
             phone={phone} server={server} code={code} notice={notice} busy={busy}
             setServer={setServer} setCode={setCode}
-            onPair={selection => perform(async () => { await gateway.pair(server, code, selection); setCode(''); setTab('home') })}
+            onConnect={() => perform(async () => {
+              await gateway.connectAndStart(server, code)
+              setCode('')
+              setTab('home')
+            })}
           />
         ) : !phone.setupDone ? (
           <SetupScreen
@@ -613,31 +704,47 @@ export default function App() {
                 <Hero phone={phone} />
                 {phone.running
                   ? <ActionButton title={busy ? 'Stopping…' : 'Stop gateway'} disabled={busy} onPress={() => perform(async () => gateway.stop())} />
-                  : <ActionButton title={busy ? 'Starting…' : 'Start gateway'} tone="start" disabled={busy} onPress={() => perform(startGateway)} />}
+                  : <>
+                      <ActionButton title={busy ? 'Starting…' : 'Start using HTTPPhone'} tone="start" disabled={busy || !phone.setupRequiredReady} onPress={() => perform(startGateway)} />
+                      {!phone.setupRequiredReady && (
+                        <Text accessibilityRole="alert" style={styles.error}>
+                          Allow required permissions in Settings before starting ({startMissing.length ? startMissing.join(', ') : 'required permissions'}).
+                        </Text>
+                      )}
+                    </>}
                 {enabledSet(phone).has('sms') && <SmsLimitBanner phone={phone} />}
-                {enabledSet(phone).has('sms') && phone.smsResumeAt > 0 && (
-                  <Text accessibilityRole="alert" style={styles.bannerNote}>
-                    SMS briefly paused to stay under Android’s limit ({phone.smsUsed} in the last minute). Queued messages resume automatically.
-                  </Text>
-                )}
                 <SetupReminder phone={phone} onOpen={() => setTab('settings')} />
+                <TestLabCard phone={phone} />
+                <ThisPhoneCard phone={phone} />
                 {enabledSet(phone).has('voice') && <ActivityGrid phone={phone} />}
 
               </>
             )}
-            {tab === 'messages' && enabledSet(phone).has('sms') && <MessagesTab phone={phone} />}
-            {tab === 'calls' && enabledSet(phone).has('voice') && <CallsTab phone={phone} />}
-            {tab === 'whatsapp' && enabledSet(phone).has('whatsapp') && <WhatsAppTab phone={phone} />}
+            {phone.sipCallState === 'ringing_in' && tab !== 'dialer' && (
+              <Pressable accessibilityRole="button" onPress={() => setTab('dialer')} style={styles.incomingJump}>
+                <Text style={styles.incomingJumpText}>
+                  Incoming SIP call{phone.sipRemoteParty ? ' from ' + phone.sipRemoteParty : ''} — Tap to open Dialer
+                </Text>
+              </Pressable>
+            )}
+            {tab === 'dialer' && <SipDialerTab phone={phone} />}
+            {tab === 'activity' && <ActivityTab phone={phone} />}
             {tab === 'settings' && (
               <SettingsTab
                 phone={phone} busy={busy}
                 onStop={() => perform(async () => gateway.stop())}
                 onStart={() => perform(startGateway)}
-                onForget={() => perform(async () => { await gateway.forget(); setTab('home') })}
+                onForget={() => perform(async () => {
+                  const previousServer = phone.server
+                  await gateway.forget()
+                  if (previousServer) setServer(previousServer)
+                  setTab('home')
+                })}
                 onFix={id => perform(async () => { const message = await grantItem(id); if (message) throw new Error(message) })}
+                onAllowAll={() => perform(async () => { const message = await grantAll(); if (message) throw new Error(message) })}
                 onSelectSim={slot => perform(async () => gateway.selectSim(slot))}
-                onConnectionSettings={kind => perform(() => gateway.openCallConnectionSettings(kind))}
                 onSmsCap={cap => perform(async () => gateway.setSmsCap(cap))}
+                onSetAutostart={value => perform(async () => gateway.setAutostart(value))}
               />
             )}
           </>
@@ -658,8 +765,10 @@ const MUTED = '#6b7280'
 
 const styles = StyleSheet.create({
   shell: { flex: 1, backgroundColor: CREAM },
+  incomingJump: { backgroundColor: '#15803d', borderRadius: 14, padding: 12, marginBottom: 12, alignItems: 'center' },
+  incomingJumpText: { color: '#ffffff', fontSize: 14, fontWeight: '700' },
   content: {
-    flexGrow: 1, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 88,
+    flexGrow: 1, paddingHorizontal: SPACE.xl, paddingTop: SPACE.lg, paddingBottom: 88,
     width: '100%', maxWidth: 520, alignSelf: 'center',
   },
   header: {
@@ -675,7 +784,7 @@ const styles = StyleSheet.create({
   lineGlyph: { fontSize: 15, color: BRAND, fontWeight: '600' },
   powerGlyph: { marginRight: 8 },
   hero: {
-    backgroundColor: BRAND, borderRadius: 28, padding: 20, marginBottom: 14,
+    backgroundColor: BRAND, borderRadius: 28, padding: SPACE.xl, marginBottom: SECTION_GAP,
   },
   heroIdle: { backgroundColor: '#3a4f82' },
   heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
@@ -686,27 +795,25 @@ const styles = StyleSheet.create({
   heroStatusText: { color: 'rgba(255,255,255,0.86)', fontSize: 14, fontWeight: '600' },
   signalIcon: { flexDirection: 'row', alignItems: 'flex-end', gap: 3, height: 16 },
   signalBar: { width: 3, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.85)' },
-  heroTitle: { color: 'white', fontSize: 32, fontWeight: '700', letterSpacing: -0.8, marginBottom: 6 },
+  heroTitle: { color: 'white', fontSize: 26, fontWeight: '700', letterSpacing: -0.6, marginBottom: 6 },
   heroCopy: { color: 'rgba(255,255,255,0.72)', fontSize: 14, marginBottom: 18 },
   heroMeta: { flexDirection: 'row', gap: 18 },
   heroMetaCol: { flex: 1 },
   heroMetaLabel: { color: 'rgba(255,255,255,0.55)', fontSize: 12, marginBottom: 4 },
   heroMetaValue: { color: 'white', fontSize: 15, fontWeight: '700' },
-  settingsHeading: { gap: 4, marginBottom: 16 },
-  settingsTitle: { color: INK, fontSize: 28, fontWeight: '700', letterSpacing: -0.7 },
-  settingsMeta: { color: MUTED, fontSize: 14, lineHeight: 20 },
+  settingsMeta: { color: MUTED, fontSize: 13, lineHeight: 18 },
   gatewaySettings: { backgroundColor: '#f9fbff', borderColor: '#d8e4fc' },
   settingsGatewayHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   settingsChannels: { color: BRAND, fontSize: 14, fontWeight: '600', marginVertical: 14 },
   settingsToggle: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },
   settingsToggleCopy: { flex: 1, gap: 3 },
-  settingsToggleTitle: { color: INK, fontSize: 16, fontWeight: '700' },
+  settingsToggleTitle: { color: INK, fontSize: 15, fontWeight: '700' },
   roster: { paddingTop: 16 },
   disconnectButton: { alignItems: 'center', justifyContent: 'center', minHeight: 48 },
-  disconnectText: { color: DANGER, fontSize: 14, fontWeight: '700' },
-  block: { marginBottom: 14 },
+  disconnectText: { color: DANGER, fontSize: 14, fontWeight: '700', textAlign: 'center' },
+  block: { marginBottom: SECTION_GAP },
   sectionLabel: { color: MUTED, fontSize: 14, fontWeight: '600' },
-  sectionTitle: { color: INK, fontSize: 18, fontWeight: '700', letterSpacing: -0.3, marginBottom: 10 },
+  sectionTitle: { color: INK, fontSize: 16, fontWeight: '700', letterSpacing: -0.2, marginBottom: 10 },
   simHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
   simSelect: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
@@ -758,9 +865,9 @@ const styles = StyleSheet.create({
   },
   statIcon: { marginBottom: 8 },
   statLabel: { color: MUTED, fontSize: 12, marginBottom: 6 },
-  statValue: { color: INK, fontSize: 26, fontWeight: '700', letterSpacing: -0.6 },
+  statValue: { color: INK, fontSize: 22, fontWeight: '700', letterSpacing: -0.5 },
   actionBtn: {
-    marginTop: 2, marginBottom: 8, minHeight: 54, borderRadius: 999, backgroundColor: '#e5e7eb',
+    marginTop: 2, marginBottom: 8, minHeight: 48, borderRadius: 999, backgroundColor: '#e5e7eb',
     alignItems: 'center', justifyContent: 'center', flexDirection: 'row', paddingHorizontal: 18,
   },
   actionStart: { backgroundColor: BRAND },
@@ -777,7 +884,7 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.45 },
   card: {
     backgroundColor: 'white', borderRadius: 22, borderWidth: 1, borderColor: '#e5e7eb',
-    padding: 18, marginBottom: 14,
+    padding: CARD_PADDING, marginBottom: SECTION_GAP,
   },
   copy: { color: MUTED, fontSize: 14, lineHeight: 21, marginBottom: 14 },
   fieldLabel: { color: INK, fontSize: 13, fontWeight: '600', marginBottom: 6 },
@@ -798,8 +905,44 @@ const styles = StyleSheet.create({
     flexDirection: 'row', justifyContent: 'space-between', gap: 12,
     paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#e5e7eb',
   },
-  rowLabel: { color: MUTED, fontSize: 14 },
+  // flexShrink so a long label (phone name, gateway address) wraps instead of pushing the value off the row.
+  rowLabel: { flexShrink: 1, color: MUTED, fontSize: 14 },
   rowValue: { color: INK, fontSize: 14, fontWeight: '700', flex: 1, textAlign: 'right' },
+  rowValueGood: { color: '#15803d' },
+  addressValue: { fontSize: 12 },
+  steps: { marginBottom: 12 },
+  stepsTitle: { color: INK, fontSize: 13, fontWeight: '700', marginBottom: 8 },
+  stepRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 3 },
+  stepDot: {
+    width: 26, height: 26, borderRadius: 13, backgroundColor: '#eef0f3',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  stepDotNow: { backgroundColor: BRAND },
+  stepDotDone: { backgroundColor: BRAND_SOFT },
+  stepDotText: { color: MUTED, fontSize: 13, fontWeight: '700' },
+  stepDotTextOn: { color: 'white' },
+  stepText: { color: MUTED, fontSize: 14 },
+  stepTextNow: { color: INK, fontWeight: '700' },
+  // flexWrap: the three kind chips are wider than a 320px card, so without wrapping the WhatsApp chip is cut off at the screen edge.
+  kindRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
+  kindChip: {
+    borderRadius: 999, borderWidth: 1, borderColor: '#dce1eb', paddingHorizontal: 14,
+    minHeight: 40, justifyContent: 'center', backgroundColor: 'white',
+  },
+  kindChipOn: { backgroundColor: BRAND, borderColor: BRAND },
+  kindChipText: { color: MUTED, fontSize: 14, fontWeight: '600' },
+  kindChipTextOn: { color: 'white' },
+  serviceChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
+  serviceChip: {
+    borderRadius: 999, borderWidth: 1, borderColor: '#dce1eb', paddingHorizontal: 14,
+    minHeight: 40, justifyContent: 'center', backgroundColor: 'white',
+  },
+  serviceChipOn: { backgroundColor: BRAND_SOFT, borderColor: BRAND },
+  serviceChipText: { color: MUTED, fontSize: 14, fontWeight: '700' },
+  serviceChipTextOn: { color: BRAND },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  switchCopy: { flex: 1 },
+  switchTitle: { color: INK, fontSize: 15, fontWeight: '700', marginBottom: 2 },
   link: { color: BRAND, fontWeight: '700', fontSize: 15, paddingVertical: 8 },
   tabBar: {
     flexDirection: 'row', backgroundColor: '#f8f9fb', borderTopWidth: 1, borderTopColor: '#e5e7eb',

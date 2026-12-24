@@ -14,6 +14,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 NETWORKS = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
+sys.path.insert(0, str(ROOT / "scripts"))
+import local_stack  # noqa: E402
 
 
 def private_address(raw):
@@ -53,7 +55,7 @@ def read_or_create_data_key(directory):
     return path.read_text().strip()
 
 
-def local_environment(directory):
+def local_environment(directory, sim_bridge=False):
     env = {name: value for name, value in os.environ.items() if not name.startswith("HTTPPHONE_")}
     env["PYTHONPATH"] = str(ROOT / "backend")
     env["HTTPPHONE_DB"] = str(directory / "httpphone.sqlite3")
@@ -63,6 +65,37 @@ def local_environment(directory):
     env["HTTPPHONE_ANDROID_TEST_APK"] = "1"
     if store_url := os.environ.get("HTTPPHONE_ANDROID_STORE_URL"):
         env["HTTPPHONE_ANDROID_STORE_URL"] = store_url
+    if os.environ.get("HTTPPHONE_SIP_WSS_URL") and os.environ.get("HTTPPHONE_SIP_DOMAIN"):
+        env["HTTPPHONE_LIVE_WORKSPACE"] = "local"
+        for name in ("HTTPPHONE_SIP_WSS_URL", "HTTPPHONE_SIP_DOMAIN"):
+            env[name] = os.environ[name]
+    if sim_bridge:
+        required = ("HTTPPHONE_SIM_SIP_ARI_PASSWORD", "HTTPPHONE_SIM_SIP_TEST_NUMBERS")
+        missing = [name for name in required if not os.environ.get(name, "").strip()]
+        if missing:
+            raise SystemExit("Set the SIM bridge settings before starting: " + ", ".join(missing))
+        env["HTTPPHONE_LIVE_WORKSPACE"] = "local"
+        defaults = {"HTTPPHONE_SIM_SIP_ARI_USER": "httpphone-sim", "HTTPPHONE_SIM_SIP_ARI_PORT": "8088",
+                    "HTTPPHONE_SIM_SIP_AUDIO_PORT": "9094"}
+        for name, default in defaults.items():
+            env[name] = os.environ.get(name, default)
+        for name in required:
+            env[name] = os.environ[name]
+        if os.environ.get("HTTPPHONE_SIM_AGENTS"):
+            env["HTTPPHONE_SIM_AGENTS"] = os.environ["HTTPPHONE_SIM_AGENTS"]
+        pbx = os.environ.get("HTTPPHONE_SIM_SIP_PBX_HOST", "").strip()
+        sip_secret = os.environ.get("HTTPPHONE_SIM_SIP_SIP_PASSWORD", "").strip()
+        if pbx:
+            env["HTTPPHONE_SIM_SIP_PBX_HOST"] = pbx
+        if sip_secret:
+            env["HTTPPHONE_SIM_SIP_SIP_PASSWORD"] = sip_secret
+    if os.environ.get("HTTPPHONE_OPENWA_URL") or os.environ.get("HTTPPHONE_META_PHONE_ID"):
+        env["HTTPPHONE_LIVE_WORKSPACE"] = "local"
+        for name in ("PUBLIC_URL", "OPENWA_URL", "OPENWA_KEY", "OPENWA_WEBHOOK_SECRET",
+                     "META_PHONE_ID", "META_VERSION", "META_TOKEN", "META_VERIFY_TOKEN", "META_APP_SECRET"):
+            variable = "HTTPPHONE_" + name
+            if os.environ.get(variable):
+                env[variable] = os.environ[variable]
     return env, key
 
 
@@ -86,13 +119,38 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lan", type=private_address, metavar="MAC_IP",
                         help="bind to your Mac's private address for Android debug testing")
+    parser.add_argument("--sim-bridge", action="store_true",
+                        help="enable the local HTTPPhone Voice Engine SIM bridge with the configured test-number allowlist")
+    parser.add_argument("--all", action="store_true",
+                        help="full local stack: HTTPPhone Voice Engine (Docker), SIM bridge, web calls, LAN bind for the Android app")
+    parser.add_argument("--test-number", metavar="E.164",
+                        help="consenting test number for live SIM SIP (required once; saved in data/local/stack.env)")
     args = parser.parse_args()
-    host = args.lan or "127.0.0.1"
+    use_all = args.all or args.sim_bridge
+    lan_ip = args.lan or (local_stack.detect_lan_ip() if (args.all or args.sim_bridge) else None)
+    if args.all:
+        stack = local_stack.ensure_stack_env(test_number=args.test_number, lan_ip=lan_ip)
+        local_stack.apply_to_environ(stack)
+        local_stack.start_voice_engine(stack)
+        os.environ.setdefault("HTTPPHONE_WEB_CALLS", "1")
+        os.environ.setdefault("HTTPPHONE_LIVE_WORKSPACE", "local")
+    elif args.sim_bridge:
+        stack = local_stack.load_stack_env()
+        if not stack.get("HTTPPHONE_SIM_SIP_TEST_NUMBERS"):
+            raise SystemExit(
+                "Run ./scripts/start --test-number +… once, or pass --all, before using --sim-bridge alone."
+            )
+        if lan_ip:
+            stack["HTTPPHONE_SIM_SIP_PBX_HOST"] = lan_ip
+            local_stack.write_stack_env(stack)
+        local_stack.apply_to_environ(stack)
+        local_stack.start_voice_engine(stack)
+    host = lan_ip or args.lan or "127.0.0.1"
     os.umask(0o077)
     subprocess.run(["npm", "--prefix", "frontend", "run", "build"], cwd=ROOT, check=True)
     directory = ROOT / "data" / "local"
     directory.mkdir(parents=True, exist_ok=True)
-    env, key = local_environment(directory)
+    env, key = local_environment(directory, use_all)
     state, value, database = setup_state(env, directory)
     print(f"Website             http://{host}:8000", flush=True)
     print(f"Admin access key    {key}   (use Access key on the sign-in screen)", flush=True)
@@ -103,8 +161,15 @@ def main():
         print(f"Forgot password  .venv/bin/python -m httpphone.admin --db {database.relative_to(ROOT)} reset-password "
               f"--username {value or 'YOU'}  (run with PYTHONPATH=backend)", flush=True)
     print("Keep these startup logs private.", flush=True)
-    if args.lan:
-        print("Use this address in the Android debug app on the same trusted Wi-Fi.", flush=True)
+    if host == "127.0.0.1" and args.all:
+        print("No LAN IP detected — use --lan YOUR_MAC_IP so the phone and SIP bridge can reach this Mac.", flush=True)
+    elif args.all or args.lan:
+        print("Use this address in the Android app on the same trusted Wi-Fi.", flush=True)
+        if use_all and os.environ.get("HTTPPHONE_SIM_SIP_TEST_NUMBERS"):
+            print(f"SIM bridge allowlist  {os.environ['HTTPPHONE_SIM_SIP_TEST_NUMBERS']}", flush=True)
+        if args.all:
+            print("Dev voice (SIM + API): ./scripts/test_lab.py up  — or pair the app, open Test lab, use native voice dialer.", flush=True)
+            print("Full steps: docs/DEV-VOICE.md", flush=True)
     os.chdir(ROOT)
     python = str(ROOT / ".venv" / "bin" / "python")
     os.execve(python, [python, "-m", "uvicorn", "httpphone.main:app", "--host", host,

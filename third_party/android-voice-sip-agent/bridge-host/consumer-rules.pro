@@ -1,0 +1,1 @@
+# Empty consumer ProGuard rules for :bridge-host (required by consumerProguardFiles).

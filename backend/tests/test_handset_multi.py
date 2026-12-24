@@ -307,8 +307,8 @@ class MultiPhoneTests(unittest.TestCase):
             self.assertEqual(client.get(f"/v1/activity/sms/{free}", headers=suite.A).json()["phone"], ids["Office"])
             self.assertEqual(self.pull(client, second)["job"]["id"], pinned)
             self.assertEqual(client.get(f"/v1/activity/sms/{pinned}", headers=suite.A).json()["phone"], ids["Desk"])
-            simulated = self.fixture.queue(client, "/v1/messages", {**suite.SMS, "provider": "simulator"}, "k-show-sim")
-            self.assertEqual(client.get(f"/v1/activity/sms/{simulated.json()['id']}", headers=suite.A).json()["phone"], "")
+            web_job = self.fixture.queue(client, "/v1/calls", {"recipient": suite.PHONE, "provider": "web"}, "k-show-web")
+            self.assertEqual(client.get(f"/v1/activity/voice/{web_job.json()['id']}", headers=suite.A).json()["phone"], "")
 
     def test_a_phone_choice_is_checked_against_the_workspace_and_provider(self):
         with self.fixture.client() as client:
@@ -317,7 +317,7 @@ class MultiPhoneTests(unittest.TestCase):
             unknown = self.queue_sms(client, "k-unknown", device="0" * 32)
             self.assertEqual(unknown.status_code, 404)
             wrong_provider = self.fixture.queue(
-                client, "/v1/messages", {**suite.SMS, "provider": "simulator", "device": "0" * 32}, "k-sim")
+                client, "/v1/messages", {**suite.SMS, "provider": "android", "device": "0" * 32}, "k-android")
             self.assertEqual(wrong_provider.status_code, 422)
             malformed = self.queue_sms(client, "k-bad", device="not-a-phone")
             self.assertEqual(malformed.status_code, 422)

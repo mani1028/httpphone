@@ -6,9 +6,22 @@ For a call where an AI agent speaks through your Android SIM, see [Bluetooth SIM
 
 Your website is the control plane. The portal pairs phones and manages keys. The Android companion is the continuous transport.
 
+## Unified API
+
+| Method | Path | Result |
+| --- | --- | --- |
+| POST | `/api/v1/sms/send` | Queue one SMS |
+| POST | `/api/v1/voice/call` | Queue one voice call |
+| POST | `/api/v1/whatsapp/send` | Queue a WhatsApp message |
+| GET | `/api/v1/connections` | Visible phones and configured server accounts |
+| GET | `/api/v1/activity?offset=0&limit=20` | Combined job history, incoming SMS and WhatsApp, and total |
+| GET | `/api/v1/status` | Workspace capabilities and limits |
+
+Use the existing Bearer key and one Idempotency-Key per outbound request. Repeating the same request on its legacy alias returns the same job. A 202 confirms that HTTPPhone queued the request. Use activity or signed webhooks to follow its outcome. Android SMS inboxes remain available through their existing endpoints. See [server WhatsApp](SERVER-WHATSAPP.md) for provider fields.
+
 ## Product rules
 
-1. Everything important is reachable through `/v1/*` with a scoped Bearer key.
+1. Gateway operations are reachable through the documented API paths with a scoped Bearer key.
 2. Prefer `provider: "handset"` once a phone is paired. Use the simulator for local tests.
 3. Configure webhooks in the portal (`PUT /v1/webhooks`) or via `HTTPPHONE_WEBHOOK_*` for the live workspace.
 4. Keep keys and webhook secrets on your server — never in browsers or mobile clients.
@@ -151,6 +164,8 @@ Verify `X-Connect-Signature` as `sha256=` + hex HMAC-SHA256 of `X-Connect-Timest
 SMS: `queued` → `dispatching` → `sent` → `delivered` (or `failed` / `expired` / `cancelled`).
 
 Voice (handset): `queued` → `dispatching` → `ringing` → `answered` → `completed`.
+
+`POST /v1/calls` accepts optional `ttl` (seconds the job may run, 30–3600, default **600** / 10 minutes).
 
 Do not invent a new Idempotency-Key after an unknown provider outcome — reuse the original key only when the previous result was never confirmed.
 

@@ -1,0 +1,281 @@
+#!/usr/bin/env bash
+# HTTPPhone: one command for the whole dev flow.  Run ./httpphone help
+set -uo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$ROOT" || exit 1
+
+STACK_ENV="data/local/stack.env"
+PID_FILE="data/local/test-lab.pid"
+LOG_FILE="data/local/gateway.log"
+ADMIN_KEY_FILE="data/local/admin.key"
+PORT=8000
+APP_ID="com.httpphone.gateway"
+DEMO_NUMBER="+15555550100"   # placeholder allowlist entry; SIP echo (*43) does not need a real number
+
+if [ -t 1 ]; then B=$'\033[1m'; G=$'\033[32m'; Y=$'\033[33m'; R=$'\033[31m'; D=$'\033[2m'; N=$'\033[0m'; else B=""; G=""; Y=""; R=""; D=""; N=""; fi
+say()  { printf '%s\n' "$*"; }
+ok()   { printf '  %s✓%s %s\n' "$G" "$N" "$*"; }
+warn() { printf '  %s!%s %s\n' "$Y" "$N" "$*"; }
+bad()  { printf '  %s✗%s %s\n' "$R" "$N" "$*"; }
+die()  { printf '%s%s%s\n' "$R" "$*" "$N" >&2; exit 1; }
+
+env_get() { if [ -f "$STACK_ENV" ]; then grep -E "^$1=" "$STACK_ENV" | head -1 | cut -d= -f2-; fi; return 0; }
+
+lan_ip() {
+  local ip="" i
+  if [ "$(uname)" = "Darwin" ]; then
+    for i in en0 en1 en2 en3; do ip="$(ipconfig getifaddr "$i" 2>/dev/null || true)"; [ -n "$ip" ] && break; done
+  else
+    ip="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | head -1 || true)"
+  fi
+  if [ -z "$ip" ] && [ -x .venv/bin/python ]; then
+    ip="$(.venv/bin/python -c 'import socket;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.connect(("8.8.8.8",80));print(s.getsockname()[0])' 2>/dev/null || true)"
+  fi
+  printf '%s' "$ip"
+}
+
+docker_up() { command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; }
+
+ensure_docker() {
+  docker_up && return 0
+  if ! command -v docker >/dev/null 2>&1; then warn "Docker is not installed - the HTTPPhone Voice Engine needs it (SMS and handset calls still work)."; return 1; fi
+  if [ "$(uname)" = "Darwin" ] && [ -d /Applications/Docker.app ]; then
+    say "  Starting Docker Desktop (up to 90s)..."
+    open -a Docker >/dev/null 2>&1 || true
+    local n=0
+    while [ $n -lt 45 ]; do docker_up && return 0; sleep 2; n=$((n+1)); done
+    warn "Docker Desktop did not finish starting - continuing without the Voice Engine."
+    return 1
+  fi
+  warn "Docker is not running - start it, then re-run ./httpphone up (SMS and handset calls still work)."
+  return 1
+}
+
+compose_files() {
+  COMPOSE=(docker compose -f deploy/docker-compose.sim-sip.yml)
+  [ "$(uname)" = "Darwin" ] && COMPOSE+=(-f deploy/docker-compose.sim-sip.mac.yml)
+  export VOICE_ENGINE_CONFIG_DIR="$ROOT/data/local/voice-engine"
+}
+voice_running() {
+  docker_up || return 1
+  compose_files
+  [ -n "$("${COMPOSE[@]}" ps --status running -q 2>/dev/null)" ]
+}
+gateway_pid() { if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE" 2>/dev/null)" 2>/dev/null; then cat "$PID_FILE"; fi; return 0; }
+base_url() {
+  local u=""
+  [ -f data/local/test-lab.json ] && u="$(sed -n 's/.*"website_url": *"\([^"]*\)".*/\1/p' data/local/test-lab.json | head -1)"
+  [ -z "$u" ] && u="http://$(lan_for_banner):$PORT"
+  printf '%s' "$u"
+}
+# The gateway listens on the LAN address (not localhost), so always check that URL.
+gateway_healthy() { curl -fsS -m 3 "$(base_url)/health" 2>/dev/null | grep -q '"status"'; }
+sip_port_open() {
+  # sends a SIP OPTIONS probe and expects any SIP reply from the voice engine
+  python3 - "${1:-127.0.0.1}" <<'PYEOF' >/dev/null 2>&1
+import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(2)
+msg = ("OPTIONS sip:probe@%s SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1:5999;branch=z9hG4bKprobe\r\nFrom: <sip:probe@localhost>;tag=1\r\nTo: <sip:probe@%s>\r\nCall-ID: probe-httpphone\r\nCSeq: 1 OPTIONS\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n" % (sys.argv[1], sys.argv[1]))
+s.sendto(msg.encode(), (sys.argv[1], 5060))
+sys.exit(0 if s.recvfrom(2048)[0].startswith(b"SIP/2.0") else 1)
+PYEOF
+}
+find_adb() {
+  if command -v adb >/dev/null 2>&1; then command -v adb; return 0; fi
+  local d; for d in "${ANDROID_HOME:-}" "$HOME/Library/Android/sdk" "$HOME/Android/Sdk"; do [ -n "$d" ] && [ -x "$d/platform-tools/adb" ] && { printf '%s' "$d/platform-tools/adb"; return 0; }; done
+  return 0
+}
+adb_devices() { local a; a="$(find_adb)"; if [ -n "$a" ]; then "$a" devices 2>/dev/null | awk 'NR>1 && $2=="device"{print $1}'; fi; return 0; }
+admin_key() { if [ -f "$ADMIN_KEY_FILE" ]; then tr -d '\n' < "$ADMIN_KEY_FILE"; fi; }
+frontend_fresh() {
+  [ -f frontend/dist/index.html ] || return 1
+  [ -z "$(find frontend/src frontend/index.html frontend/package.json -newer frontend/dist/index.html 2>/dev/null | head -1)" ]
+}
+lan_for_banner() { local l; l="$(env_get HTTPPHONE_SIM_SIP_PBX_HOST)"; [ -z "$l" ] && l="$(lan_ip)"; [ -z "$l" ] && l="127.0.0.1"; printf '%s' "$l"; }
+
+banner() {
+  local lan; lan="$(lan_for_banner)"
+  say ""
+  say "${B}HTTPPhone is up${N}"
+  say "  Portal URL (computer + phone)  http://$lan:$PORT"
+  if voice_running; then say "  SIP voice engine            $lan:5060  ${D}(sent to the paired phone automatically)${N}"
+  else say "  SIP voice engine            ${Y}not running${N} (start Docker, then ./httpphone up)"; fi
+  say "  Sign in                     admin key: ./httpphone key"
+  say ""
+  say "${B}Next${N}"
+  say "  1. ./httpphone phone    build + install the app (or open http://$lan:$PORT/downloads/HTTPPhone.apk on the phone)"
+  say "  2. ./httpphone pair     prints a pairing code; enter the portal URL + code in the app"
+  say "  3. App > Dialer tab > Allow microphone > wait for Registered > dial *43 (two-way echo)"
+}
+
+cmd_up() {
+  local test_number="" host="" docker=1
+  while [ $# -gt 0 ]; do case "$1" in
+    --test-number) test_number="${2:-}"; shift 2;;
+    --host) host="${2:-}"; shift 2;;
+    --no-voice|--no-docker) docker=0; shift;;
+    --all) shift;;
+    *) die "Unknown option: $1  (see ./httpphone help)";;
+  esac; done
+  say "${B}HTTPPhone up${N}"
+  if [ -x .venv/bin/python ]; then ok "Python venv"; elif command -v python3 >/dev/null 2>&1; then ok "python3 found (venv will be created)"; else die "Python 3 is required."; fi
+  if command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then ok "Node $(node -v)"; else die "Node.js 18+ is required to build the portal."; fi
+  if [ "$docker" = 1 ]; then if ensure_docker; then ok "Docker is running"; fi; fi
+  local lan="$host"; [ -z "$lan" ] && lan="$(lan_ip)"
+  if [ -n "$lan" ]; then ok "LAN address $lan"; else die "Could not detect your LAN IP. Re-run with --host 192.168.x.x"; fi
+  if [ -n "$(gateway_pid)" ] && gateway_healthy && { [ "$docker" = 0 ] || voice_running; }; then
+    ok "Already running"; banner; return 0
+  fi
+  if [ -n "$(gateway_pid)" ]; then say "  Restarting a partly running stack..."; .venv/bin/python scripts/test_lab.py down >/dev/null 2>&1 || true; fi
+  local args=(--host "$lan")
+  if [ -n "$test_number" ]; then args+=(--test-number "$test_number")
+  elif [ -z "$(env_get HTTPPHONE_SIM_SIP_TEST_NUMBERS)" ]; then
+    args+=(--test-number "$DEMO_NUMBER"); warn "No test number yet: using placeholder $DEMO_NUMBER. Set yours with: ./httpphone up --test-number +<number>"
+  fi
+  if [ -f "$STACK_ENV" ]; then ok "Using existing $STACK_ENV (values kept)"; else say "  Creating $STACK_ENV with fresh random dev secrets..."; fi
+  if frontend_fresh; then export HTTPPHONE_SKIP_PORTAL_BUILD=1; else say "  Building the portal (first run takes a minute)..."; fi
+  if [ "$docker" = 0 ]; then export HTTPPHONE_NO_VOICE_ENGINE=1; fi
+  local out; out="$(mktemp)"
+  bash scripts/test_lab.sh up "${args[@]}" >"$out" 2>&1 || true
+  if gateway_healthy; then
+    ok "HTTPPhone Gateway is healthy"
+    grep -E '^ *\[(ok|!!)\]|^Lab checks' "$out" | sed 's/^/  /' || true
+  else
+    bad "Gateway did not start. Last output:"; tail -n 25 "$out" | sed 's/^/    /'; rm -f "$out"; exit 1
+  fi
+  rm -f "$out"
+  if [ "$docker" = 1 ]; then
+    if voice_running; then
+      if sip_port_open 127.0.0.1; then ok "HTTPPhone Voice Engine is listening on SIP port 5060"; else ok "HTTPPhone Voice Engine is running"; fi
+    else warn "HTTPPhone Voice Engine is not running (needs Docker). SMS and handset calls still work."; fi
+  fi
+  banner
+}
+
+cmd_down() {
+  say "${B}HTTPPhone down${N}"
+  .venv/bin/python scripts/test_lab.py down 2>&1 | sed 's/^/  /' || true
+}
+
+cmd_status() {
+  say "${B}HTTPPhone status${N}"
+  local lan; lan="$(lan_for_banner)"
+  if docker_up; then ok "Docker running"; else warn "Docker not running"; fi
+  if gateway_healthy; then ok "HTTPPhone Gateway healthy (pid $(gateway_pid))  http://$lan:$PORT"; else bad "HTTPPhone Gateway not running"; fi
+  if docker_up && voice_running; then
+    if sip_port_open 127.0.0.1; then ok "HTTPPhone Voice Engine running  $lan:5060 (SIP port reachable)"; else ok "HTTPPhone Voice Engine running  $lan:5060 (SIP port not answering yet)"; fi
+  elif docker_up; then bad "HTTPPhone Voice Engine not running"
+  else bad "HTTPPhone Voice Engine not running (Docker is off)"; fi
+  local devs; devs="$(adb_devices)"
+  if [ -n "$devs" ]; then ok "Android device connected: $(echo "$devs" | tr '\n' ' ')"; else warn "No Android device on USB (Wi-Fi install still works)"; fi
+  if [ -f frontend/public/downloads/HTTPPhone.apk ]; then ok "App download: http://$lan:$PORT/downloads/HTTPPhone.apk"; fi
+  if ! gateway_healthy; then say "  Start everything: ./httpphone up"; fi
+  return 0
+}
+
+cmd_logs() {
+  say "${B}HTTPPhone logs${N} (Ctrl-C to stop)"
+  local pids=()
+  if [ -f "$LOG_FILE" ]; then tail -n 30 -f "$LOG_FILE" | sed -u 's/^/[gateway] /' & pids+=($!); fi
+  if voice_running; then compose_files; "${COMPOSE[@]}" logs -f --tail 30 2>&1 | sed -u 's/^[^|]*| /[voice] /' & pids+=($!); fi
+  if [ ${#pids[@]} -eq 0 ]; then say "  Nothing running. Start with ./httpphone up"; return 0; fi
+  trap 'kill "${pids[@]}" 2>/dev/null; exit 0' INT TERM
+  wait
+}
+
+cmd_url() { base_url; echo; }
+cmd_key() { local k; k="$(admin_key)"; [ -n "$k" ] || die "No admin key yet. Run ./httpphone up first."; echo "$k"; }
+
+cmd_pair() {
+  gateway_healthy || die "Gateway is not running. Run ./httpphone up first."
+  local key lan resp code; key="$(admin_key)"; [ -n "$key" ] || die "Missing $ADMIN_KEY_FILE"
+  lan="$(lan_for_banner)"
+  resp="$(curl -sS -m 10 -X POST "$(base_url)/v1/handset/pairing-code" -H "Authorization: Bearer $key" -H "Content-Type: application/json" -d '{}' 2>&1)" || true
+  code="$(printf '%s' "$resp" | .venv/bin/python -c 'import sys,json;d=json.load(sys.stdin);print(d.get("code") or d.get("pairing_code") or "")' 2>/dev/null || true)"
+  if [ -z "$code" ]; then bad "Could not create a pairing code. Open the portal > Phone gateway > Add phone instead."; exit 1; fi
+  say "${B}Pair your phone${N}"
+  say "  Portal URL    http://$lan:$PORT"
+  say "  Pairing code  $code   (short-lived; run ./httpphone pair again for a new one)"
+  say "  In the app: enter both, then tap Connect & start gateway."
+}
+
+cmd_phone() {
+  say "${B}HTTPPhone phone${N}"
+  command -v java >/dev/null 2>&1 || die "Java 17 is required."
+  if [ -z "${ANDROID_HOME:-}" ]; then for d in "$HOME/Library/Android/sdk" "$HOME/Android/Sdk"; do if [ -d "$d" ]; then export ANDROID_HOME="$d"; break; fi; done; fi
+  [ -n "${ANDROID_HOME:-}" ] || die "Android SDK not found. Install Android Studio or set ANDROID_HOME."
+  if [ ! -d mobile/node_modules ]; then say "  Installing app dependencies..."; (cd mobile && npm ci --silent) || die "npm ci failed in mobile/"; fi
+  say "  Building the lean release app (first build can take several minutes)..."
+  (cd mobile/android && ./gradlew :app:assembleRelease -q) || die "Android build failed."
+  local apk="mobile/android/app/build/outputs/apk/release/app-release.apk"
+  [ -f "$apk" ] || die "APK not found at $apk"
+  ok "Built lean release $apk ($(wc -c < "$apk" | tr -d ' ') bytes, $(du -h "$apk" | cut -f1))"
+  mkdir -p frontend/public/downloads
+  local dl=frontend/public/downloads/HTTPPhone.apk
+  if [ -f "$dl" ] && [ ! -f frontend/public/downloads/HTTPPhone.release-backup.apk ]; then cp "$dl" frontend/public/downloads/HTTPPhone.release-backup.apk; fi
+  cp "$apk" "$dl"
+  if [ -d frontend/dist ]; then mkdir -p frontend/dist/downloads; cp "$apk" frontend/dist/downloads/HTTPPhone.apk; fi
+  local lan; lan="$(lan_for_banner)"
+  ok "Portal download updated: http://$lan:$PORT/downloads/HTTPPhone.apk"
+  local adb devs d; adb="$(find_adb)"; devs="$(adb_devices)"
+  if [ -n "$adb" ] && [ -n "$devs" ]; then
+    for d in $devs; do
+      if "$adb" -s "$d" install -r "$apk" >/dev/null 2>&1; then ok "Installed on $d"; else bad "Install failed on $d"; fi
+      "$adb" -s "$d" shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 && ok "Launched HTTPPhone on $d"
+    done
+  else
+    warn "No USB device found. On the phone (same Wi-Fi) open http://$lan:$PORT/downloads/HTTPPhone.apk to install."
+  fi
+  say "  Next: ./httpphone pair"
+}
+
+cmd_test() {
+  say "${B}HTTPPhone test${N}"
+  local rc=0
+  say "  1/3 Android unit + SIP/RTP two-way audio loopback..."
+  if (cd mobile/android && ./gradlew :app:testDebugUnitTest --tests "com.httpphone.gateway.SipAudioLoopbackTest" --tests "com.httpphone.gateway.SipDialerConfigTest" -q); then
+    ok "SIP dialer tests passed (REGISTER > INVITE > two-way audio > DTMF > BYE)"; else bad "Android tests failed"; rc=1; fi
+  say "  2/3 Live stack..."
+  if gateway_healthy; then ok "Gateway /health OK"; else warn "Gateway not running (./httpphone up) - skipped"; fi
+  if voice_running; then
+    if sip_port_open 127.0.0.1; then ok "Voice Engine SIP port 5060 reachable"; else bad "Voice Engine SIP port not answering"; rc=1; fi
+  else warn "Voice Engine not running - skipped"; fi
+  say "  3/3 Try it (copy-paste):"
+  local num; num="$(env_get HTTPPHONE_SIM_SIP_TEST_NUMBERS | cut -d, -f1)"; [ -z "$num" ] && num="$DEMO_NUMBER"
+  say "    KEY=\$(./httpphone key); BASE=\$(./httpphone url)"
+  say "    curl -sS -X POST \$BASE/v1/messages -H \"Authorization: Bearer \$KEY\" -H \"Idempotency-Key: t-sms-\$(date +%s)\" -H 'Content-Type: application/json' -d '{\"provider\":\"handset\",\"recipient\":\"$num\",\"text\":\"Hello from HTTPPhone\"}'"
+  say "    curl -sS -X POST \$BASE/v1/calls -H \"Authorization: Bearer \$KEY\" -H \"Idempotency-Key: t-call-\$(date +%s)\" -H 'Content-Type: application/json' -d '{\"provider\":\"sim_sip\",\"recipient\":\"$num\",\"agent\":\"echo\",\"ttl\":120}'"
+  say "  Or on the phone: Dialer tab > dial *43 > SIP Call."
+  return $rc
+}
+
+cmd_help() {
+  cat <<EOF
+${B}HTTPPhone${N}  SMS + calls from your own Android phone, over HTTP.
+  ./httpphone up       start gateway + portal + SIP voice engine (first run sets everything up)
+  ./httpphone phone    build the lean release Android app, install it over USB, publish it in the portal
+  ./httpphone pair     print a pairing code + portal URL for the app
+  ./httpphone test     SIP audio tests, stack checks, copy-paste curl examples
+  ./httpphone status   what is running, URLs, connected phone
+  ./httpphone logs     follow gateway + voice engine logs
+  ./httpphone key      print the local admin key (portal sign-in / API Bearer token)
+  ./httpphone url      print the gateway URL
+  ./httpphone down     stop everything
+  Options for up: --test-number +E164   --host LAN_IP   --no-voice
+EOF
+}
+
+case "${1:-help}" in
+  up|start) shift; cmd_up "$@";;
+  down|stop) cmd_down;;
+  restart) shift; cmd_down; cmd_up "$@";;
+  phone) cmd_phone;;
+  pair) cmd_pair;;
+  test) cmd_test;;
+  status) cmd_status;;
+  logs) cmd_logs;;
+  key) cmd_key;;
+  url) cmd_url;;
+  help|-h|--help) cmd_help;;
+  *) cmd_help; exit 1;;
+esac

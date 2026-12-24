@@ -18,7 +18,9 @@ import logging
 import math
 import sys
 import time
+import wave
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import quote
 
 LOG = logging.getLogger("httpphone.voice")
@@ -106,6 +108,34 @@ def tone(hertz: float, milliseconds: int, level: float = 0.3) -> bytes:
     if sys.byteorder == "big":
         data.byteswap()
     return data.tobytes()
+
+
+_WELCOME_WAV = Path(__file__).resolve().parent / "assets" / "welcome_portal_24k.wav"
+
+
+def _load_welcome_pcm() -> bytes:
+    if not _WELCOME_WAV.is_file():
+        LOG.warning("Welcome WAV missing at %s; using short tone fallback", _WELCOME_WAV)
+        return tone(440, 200) + tone(554, 200)
+    with wave.open(str(_WELCOME_WAV), "rb") as handle:
+        if handle.getnchannels() != 1 or handle.getsampwidth() != 2:
+            raise ValueError(f"Welcome audio must be mono PCM16: {_WELCOME_WAV}")
+        if handle.getframerate() != SAMPLE_RATE:
+            LOG.warning("Welcome WAV is %s Hz; expected %s", handle.getframerate(), SAMPLE_RATE)
+        return handle.readframes(handle.getnframes())
+
+
+class PortalWelcomeAgent:
+    """Plays the HTTPPhone portal customer-support greeting, then keeps the line open."""
+
+    async def converse(self, line: Line, context: CallContext) -> None:
+        await line.say(_load_welcome_pcm())
+        await line.note(
+            "agent",
+            "Hello. Welcome to HTTP Phone customer support. You are connected through the HTTP Phone portal app.",
+        )
+        while await line.listen() is not None:
+            pass
 
 
 class EchoAgent:
@@ -239,7 +269,11 @@ class RealtimeAgent:
 
 def agents(settings) -> dict:
     """Agents a call may use on this gateway, by name."""
-    available = {"echo": EchoAgent()}
+    available = {
+        "echo": EchoAgent(),
+        "welcome": PortalWelcomeAgent(),
+        "portal_support": PortalWelcomeAgent(),
+    }
     if settings.voice_ai_key:
         available["assistant"] = RealtimeAgent(settings)
     return available

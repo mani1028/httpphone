@@ -272,7 +272,7 @@ class EncryptionTests(Base):
         store.initialize()
         with store.connection(True) as db:
             for i in range(270):
-                payload = {"provider": "simulator", "recipient": NUMBER, "text": f"fixture {i}", "ttl": 300}
+                payload = {"provider": "handset", "recipient": NUMBER, "text": f"fixture {i}", "ttl": 300}
                 store.insert_job(db, "studio", "sms", payload, f"batch-{i}", f"fixture-{i}", time.time())
         from dataclasses import replace
         encrypted = Store(replace(self.fixture.config, data_key=Fernet.generate_key().decode()))
@@ -311,6 +311,7 @@ class EncryptionTests(Base):
 
 class ErasureTests(Base):
     def seed(self, client):
+        self.pair(client)
         for recipient in (NUMBER, OTHER_NUMBER):
             client.post("/v1/messages", headers={**suite.A, "Idempotency-Key": f"seed{recipient[-4:]}"},
                         json={"recipient": recipient, "text": "Hello"})
@@ -380,6 +381,7 @@ class RetentionTests(Base):
 
     def test_history_and_consent_expire_after_their_configured_periods(self):
         with self.client(retention_days=3, consent_retention_days=10) as client:
+            self.pair(client)
             client.post("/v1/messages", headers={**suite.A, "Idempotency-Key": "r1"}, json={"recipient": NUMBER, "text": "hi"})
             client.put("/v1/consent", headers=suite.A, json={"recipient": NUMBER, "channel": "sms", "evidence": "form"})
             client.put("/v1/marketing-consent", headers=suite.A, json={

@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
@@ -35,10 +36,12 @@ class WhatsAppAutomation : AccessibilityService() {
         const val PACKAGE = "com.whatsapp"
         private const val TAG = "HTTPPhone"
         private const val OPEN_TIMEOUT_MS = 30_000L
-        private const val CONFIRM_TIMEOUT_MS = 10_000L
+        private const val CONFIRM_TIMEOUT_MS = 20_000L
+        private const val SCREEN_WAKE_MS = 45_000L
 
         @Volatile private var instance: WhatsAppAutomation? = null
         @Volatile private var pending: Pending? = null
+        @Volatile private var screenWakeLock: PowerManager.WakeLock? = null
 
         fun installed(context: Context): Boolean = try {
             context.packageManager.getPackageInfo(PACKAGE, 0)
@@ -60,6 +63,45 @@ class WhatsAppAutomation : AccessibilityService() {
             context.getSystemService(PowerManager::class.java)?.isInteractive == true &&
                 context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false
 
+        /** Turns the display on and keeps it bright while a WhatsApp job runs. Cannot dismiss the lock screen. */
+        fun wakeDisplay(context: Context) {
+            val app = context.applicationContext
+            val power = app.getSystemService(PowerManager::class.java) ?: return
+            try {
+                @Suppress("DEPRECATION")
+                power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "httpphone:wa-pulse")
+                    .apply {
+                        acquire(500)
+                        if (isHeld) release()
+                    }
+            } catch (_: Exception) {
+            }
+            holdScreenOn(app)
+        }
+
+        fun holdScreenOn(context: Context) {
+            releaseScreenWake()
+            val power = context.applicationContext.getSystemService(PowerManager::class.java) ?: return
+            @Suppress("DEPRECATION")
+            val flags = PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                PowerManager.ON_AFTER_RELEASE
+            try {
+                screenWakeLock = power.newWakeLock(flags, "httpphone:whatsapp-screen").apply {
+                    setReferenceCounted(false)
+                    acquire(SCREEN_WAKE_MS)
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        fun releaseScreenWake() {
+            try {
+                screenWakeLock?.let { if (it.isHeld) it.release() }
+            } catch (_: Exception) {
+            }
+            screenWakeLock = null
+        }
+
         fun busy(): Boolean = pending != null
 
         /** Starts one job. Returns false when it was failed at once; the journal already holds the reason. */
@@ -72,9 +114,13 @@ class WhatsAppAutomation : AccessibilityService() {
                 return false
             }
             if (!screenAvailable(app)) {
-                SmsJournal.fail(app, id, "whatsapp_screen_locked")
-                return false
+                wakeDisplay(app)
+                if (!screenAvailable(app)) {
+                    SmsJournal.fail(app, id, "whatsapp_screen_locked")
+                    return false
+                }
             }
+            holdScreenOn(app)
             val service = instance
             if (!enabled(app) || service == null) {
                 SmsJournal.fail(app, id, "whatsapp_access_off")
@@ -99,12 +145,15 @@ class WhatsAppAutomation : AccessibilityService() {
             } else if (current.clickedAt == 0L && now - current.started > OPEN_TIMEOUT_MS) {
                 finish(context, current, "failed", "whatsapp_timeout")
             } else if (current.clickedAt > 0L && now - current.clickedAt > CONFIRM_TIMEOUT_MS) {
+                val service = instance
+                if (service != null && service.tryConfirmSend(current)) return
                 finish(context, current, "failed", "whatsapp_unconfirmed")
             }
         }
 
         private fun finish(context: Context, current: Pending, outcome: String, reason: String = "") {
             pending = null
+            releaseScreenWake()
             if (outcome == "sent") SmsJournal.setStatus(context, current.id, "sent")
             else SmsJournal.fail(context, current.id, reason)
             Log.i(TAG, "WhatsApp job ${current.id} $outcome $reason".trim())
@@ -133,13 +182,18 @@ class WhatsAppAutomation : AccessibilityService() {
         if (event?.packageName?.toString() != PACKAGE || !screenAvailable(this)) return
         val root = rootInActiveWindow ?: return
         if (root.packageName?.toString() != PACKAGE) return
-        val entry = root.findAccessibilityNodeInfosByViewId("$PACKAGE:id/entry")
-            .firstOrNull { it.isEditable && it.isVisibleToUser }
+        val entry = WhatsAppSendHeuristics.findCompose(root)
         synchronized(Companion) {
             if (pending !== current) return
             if (current.clickedAt == 0L &&
                 (!PhoneSettings.shouldRunGateway(applicationContext) || "whatsapp" !in GatewayStatus.serverChannels(applicationContext))) {
                 finish(applicationContext, current, "failed")
+                return
+            }
+            if (current.clickedAt > 0L) {
+                if (WhatsAppSendHeuristics.sendLooksConfirmed(root, current.text, clickedSend = true)) {
+                    finish(applicationContext, current, "sent")
+                }
                 return
             }
             if (entry == null) {
@@ -148,12 +202,8 @@ class WhatsAppAutomation : AccessibilityService() {
                 }
                 return
             }
-            if (current.clickedAt > 0L) {
-                if (entry.text.isNullOrEmpty()) finish(applicationContext, current, "sent")
-                return
-            }
             // Use the text prefilled by the chat link. Never type into an open chat or overwrite a draft.
-            if (entry.text?.toString() != current.text) return
+            if (!WhatsAppSendHeuristics.composeShowsPendingMessage(entry.text, current.text)) return
             val send = root.findAccessibilityNodeInfosByViewId("$PACKAGE:id/send").firstOrNull { it.isVisibleToUser }
                 ?: findNode(root) { it.isVisibleToUser && it.contentDescription?.toString().equals("Send", ignoreCase = true) }
                 ?: return
@@ -172,6 +222,19 @@ class WhatsAppAutomation : AccessibilityService() {
             findNode(child, match)?.let { return it }
         }
         return null
+    }
+
+    /** Last-chance read of WhatsApp before declaring whatsapp_unconfirmed when window events stop. */
+    private fun tryConfirmSend(current: Pending): Boolean {
+        if (!screenAvailable(this)) return false
+        val root = rootInActiveWindow ?: return false
+        if (root.packageName?.toString() != PACKAGE) return false
+        if (!WhatsAppSendHeuristics.sendLooksConfirmed(root, current.text, clickedSend = true)) return false
+        synchronized(Companion) {
+            if (pending !== current) return true
+            finish(applicationContext, current, "sent")
+        }
+        return true
     }
 
     override fun onInterrupt() {}

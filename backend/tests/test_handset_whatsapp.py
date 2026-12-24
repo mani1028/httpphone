@@ -111,6 +111,29 @@ class PhoneWhatsAppTests(unittest.TestCase):
             current = self.fixture.wait(client, "whatsapp", job_id, "failed")
             self.assertEqual(current["events"][-1]["detail"], handset.FAILURE_REASONS["whatsapp_unconfirmed"])
 
+    def test_pull_reports_whatsapp_queue_and_phone_health(self):
+        with self.fixture.client() as client:
+            auth = self.pair(client)
+            self.fixture.allow(client, "whatsapp")
+            self.whatsapp(client, "wa-health").raise_for_status()
+            pull = client.post(
+                "/v1/handset/pull",
+                headers=auth,
+                json={
+                    "channels": ["sms"],
+                    "whatsapp_installed": True,
+                    "whatsapp_access_on": True,
+                    "whatsapp_ready": True,
+                    "whatsapp_screen_available": False,
+                },
+            )
+            body = pull.raise_for_status().json()
+            self.assertTrue(body["whatsapp_jobs_waiting"])
+            phones = client.get("/v1/handset", headers=suite.A).json()["phones"]
+            phone = next(row for row in phones if row["online"])
+            self.assertFalse(phone["whatsapp_ready"])
+            self.assertIn("unlock", phone["whatsapp_detail"].lower())
+
     def test_whatsapp_waits_until_the_phone_requests_the_channel_and_reports_lock_races(self):
         with self.fixture.client() as client:
             auth = self.pair(client)

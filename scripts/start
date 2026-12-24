@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Kept for old habits: the single entrypoint is ./httpphone
+exec "$(cd "$(dirname "$0")/.." && pwd)/httpphone" up "$@"

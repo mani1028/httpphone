@@ -1,0 +1,11 @@
+# Public test VPS: bind gateway on :8000 for phone pairing over HTTP (lab only).
+#   docker compose -f compose.yaml -f compose.test-vps.yaml up -d --build
+# Override host port: HTTPPHONE_PUBLIC_PORT=18000 in .env
+# Do not use in production — no TLS. Prefer compose.prod.yaml + Caddy for real deploy.
+services:
+  gateway:
+    ports: !override
+      - "${HTTPPHONE_PUBLIC_PORT:-8000}:8000"
+    environment:
+      HTTPPHONE_REQUIRE_HTTPS: "0"
+      HTTPPHONE_TRUST_PROXY: "0"

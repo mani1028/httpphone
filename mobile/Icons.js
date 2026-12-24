@@ -25,6 +25,10 @@ const SHAPES = {
   power: [['path', 'M12 2v10'], ['path', 'M18.4 6.6a9 9 0 1 1-12.77.04']],
   signal: [['path', 'M5 20v-3'], ['path', 'M10 20v-7'], ['path', 'M15 20V8'], ['path', 'M20 20V4']],
   queue: [['path', 'M8 6h13'], ['path', 'M8 12h13'], ['path', 'M8 18h13'], ['path', 'M3 6h.01'], ['path', 'M3 12h.01'], ['path', 'M3 18h.01']],
+  bell: [['path', 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9'], ['path', 'M10.3 21a1.94 1.94 0 0 0 3.4 0']],
+  battery: [['rect', { x: 2, y: 7, width: 16, height: 10, rx: 2 }], ['path', 'M22 11v2'], ['path', 'M6 11v2'], ['path', 'M10 11v2']],
+  shield: [['path', 'M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z'], ['path', 'm9 12 2 2 4-4']],
+  globe: [['circle', { cx: 12, cy: 12, r: 10 }], ['path', 'M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20'], ['path', 'M2 12h20']],
 }
 
 export function Icon({ name, size = 20, color = '#141419', stroke = 2 }) {

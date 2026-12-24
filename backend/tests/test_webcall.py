@@ -390,11 +390,17 @@ class RequestValidationTests(Base):
 
     def test_the_assistant_agent_exists_only_when_a_key_is_configured(self):
         with self.client(voice_ai_key="sk-test-not-real") as client:
-            self.assertEqual(client.get("/v1/status", headers=suite.A).json()["web_agents"], ["echo", "assistant"])
+            self.assertEqual(
+                client.get("/v1/status", headers=suite.A).json()["web_agents"],
+                ["echo", "welcome", "portal_support", "assistant"],
+            )
             response = self.place(client, "ai")
             self.assertEqual(self.rows("SELECT agent FROM jobs WHERE id=?", response.json()["id"]), [("assistant",)])
         with self.client() as client:
-            self.assertEqual(client.get("/v1/status", headers=suite.A).json()["web_agents"], ["echo"])
+            self.assertEqual(
+                client.get("/v1/status", headers=suite.A).json()["web_agents"],
+                ["echo", "welcome", "portal_support"],
+            )
             self.assertNotIn("sk-test", client.get("/v1/status", headers=suite.A).text)
 
     def test_web_calls_can_be_switched_off(self):

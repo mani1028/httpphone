@@ -1,79 +1,70 @@
 # HTTPPhone
 
-**HTTPPhone is an open-source, self-hosted gateway for SMS, voice calls, and WhatsApp, with Android phone support, signed webhooks, and a built-in simulator.**
+**HTTPPhone is an open-source, self-hosted gateway for SMS and calls from your own Android phone.** Install the app, pair it once, and drive everything through a small HTTP API. SMS and handset dialing run on the phone's SIM; two-way voice testing runs through the **built-in HTTPPhone SIP dialer** in the same app. No cloud per-message or per-minute cost while you develop.
 
-Install the companion app, configure the portal, and point your website at the HTTP API. Outbound SMS and dialed calls leave through the SIM on the phone. Status events POST back to your webhook so automation stays on your site — continuous, like httpSMS with voice included.
+[Developer contract](docs/DEVELOPER.md) · [SIP dialer guide](docs/BUILTIN-SIP-DIALER.md) · [Architecture](docs/MASTER-ARCHITECTURE-AND-FLOW-PLAN.md) · [Deploy and secure](docs/DEPLOYMENT.md) · [Physical phone](docs/PHYSICAL-PHONE.md) · [Test lab](docs/TEST-LAB.md)
 
-**Real-time voice test, no carrier:** a [web call](docs/WEB-CALLS.md) connects a browser to a voice agent over HTTPS.
+## Quickstart (4 steps)
 
-**No local Linux required for web voice:** Open **Voice → Create web call** to speak from any phone browser over HTTPS. This does not dial a number. See [VPS voice options](docs/VPS-VOICE.md) if a real SIM or phone number is required.
+Needs: Docker Desktop, Python 3, Node 18+, and (for building the app) Java 17 + the Android SDK. Your computer and phone must be on the same Wi-Fi.
 
-**AI on a real SIM call (pilot):** Use [SIM + AI over Bluetooth](docs/BLUETOOTH-VOICE.md), a nearby Linux bridge and a published AI4Calling agent. Developers keep the same HTTPPhone key and signed webhooks. The APK alone cannot relay Android cellular call audio. The published agent controls the call duration (10 minutes by default). The simulator remains the free default; live SIM and AI charges may apply.
+```sh
+./httpphone up       # 1. starts the gateway, portal and HTTPPhone Voice Engine; prints the URLs
+./httpphone phone    # 2. builds + installs the app over USB (or download it from the portal on the phone)
+./httpphone pair     # 3. prints a pairing code; enter the portal URL + code in the app
+```
 
-[Developer contract](docs/DEVELOPER.md) · [Deploy and secure](docs/DEPLOYMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Physical phone](docs/PHYSICAL-PHONE.md) · [QA](docs/QA-AND-MOBILE.md)
+4. In the app open the **Dialer** tab → **Allow microphone** → wait for **Registered** → dial `*43` (two-way echo), or tap **API Echo Test**. Then send SMS or place calls with `curl`:
+
+```sh
+KEY=$(./httpphone key); BASE=$(./httpphone url)
+curl -sS -X POST $BASE/v1/messages -H "Authorization: Bearer $KEY" -H "Idempotency-Key: demo-1" \
+  -H 'Content-Type: application/json' -d '{"provider":"handset","recipient":"+1YOUR_TEST_E164","text":"Hello from HTTPPhone"}'
+curl -sS -X POST $BASE/v1/calls -H "Authorization: Bearer $KEY" -H "Idempotency-Key: demo-2" \
+  -H 'Content-Type: application/json' -d '{"provider":"sim_sip","recipient":"+1YOUR_TEST_E164","agent":"echo","ttl":120}'
+```
+
+First run creates `data/local/stack.env` with random dev secrets and your LAN IP; later runs never overwrite your values. Use `./httpphone up --test-number +<your number>` once to set the consenting test number.
+
+| Command | What it does |
+| --- | --- |
+| `./httpphone up` | Start gateway + portal + HTTPPhone Voice Engine (auto-starts Docker Desktop on macOS) |
+| `./httpphone phone` | Build the Android app, install + launch it on a USB phone, publish it at `/downloads/HTTPPhone.apk` |
+| `./httpphone pair` | New pairing code + portal URL |
+| `./httpphone test` | Run the SIP audio tests, check the live stack, print copy-paste `curl` examples |
+| `./httpphone status` | What is running, URLs, connected phone |
+| `./httpphone logs` | Follow gateway and voice engine logs |
+| `./httpphone key` | Print the local admin key (portal sign-in and API Bearer token) |
+| `./httpphone down` | Stop everything |
+
+Without Docker, `./httpphone up --no-voice` still runs SMS and handset dialing.
+
+## Product shape
+
+- **Portal** — Overview, Send, Voice, Activity, Phone gateway, API keys, webhooks. Queues jobs and manages pairing.
+- **Android app** — Home, Dialer, Activity, Settings. Executes SMS/calls on the SIM and hosts the built-in SIP dialer.
+- **Routes** — `handset` (real SIM SMS/calls), `sim_sip` (SIP voice to the in-app dialer), `web` (browser call links, see [WEB-CALLS.md](docs/WEB-CALLS.md)), plus a simulator for tests. Optional server WhatsApp: [SERVER-WHATSAPP.md](docs/SERVER-WHATSAPP.md).
 
 ## Core loop
 
-1. **Portal** — create API keys, pair a phone (8-digit code), set an HTTPS webhook.
-2. **Your website** — `POST /v1/messages` or `POST /v1/calls` with `provider: "handset"`.
-3. **Android companion** — foreground gateway keeps polling, sends SMS or dials, reports status.
-4. **Webhook** — signed job events update your application without polling.
-5. **Optional AI voice route** — for the Linux Bluetooth bridge, use `provider: "bluetooth"`. Use Android **Settings → Call connection** for pairing and network shortcuts, and configure the agent and test number once on the server.
-
-
-Pair a handset for SIM delivery, use the simulator for testing, or configure an existing Android Local Server for SMS. WhatsApp via the paired app is experimental.
-
-## Run locally
-
-```sh
-cd /Users/visys/Desktop/httpsvoice
-.venv/bin/python scripts/run_local.py
-```
-
-Fresh checkout:
-
-```sh
-python3.12 -m venv .venv
-.venv/bin/python -m pip install -r backend/requirements.txt
-npm --prefix frontend ci
-.venv/bin/python scripts/run_local.py
-```
-
-Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/). Your terminal shows the **Admin access key** and, on a fresh server, the **Account setup code**. Keep the startup output private. The account setup code is used once to create the first account. API key secrets are managed separately in the portal.
-
-### 1. Create an account or sign in with an access key
-
-- **Create the first account with the setup code.** On the portal's **Create your admin account** screen, paste the **Account setup code** from startup. Choose a username and a password of at least 12 characters. Select **Create account and open workspace**. On later visits, sign in with that username and password.
-- **Create an account from the admin access key.** On the sign-in screen, choose **I have an access key instead** (or switch to the access-key option). Paste the **Admin access key** from startup. In the portal, open **Settings → Account & sign-in**, fill in a username and password, and select **Create sign-in**. Sign out and sign back in with the new username and password.
-- **Using Docker.** Run `docker compose logs gateway` and look for **Account setup code**. If you configured `HTTPPHONE_ADMIN_KEYS`, use the value for your workspace to sign in with an access key.
-
-### 2. Pair an Android phone
-
-1. Install and open the HTTPPhone Android companion. The phone must be able to reach your gateway. For local testing with a physical phone on the same trusted Wi-Fi, start the local launcher with `--lan YOUR_MAC_LAN_IP` and use the printed website address. The phone's `127.0.0.1` points to the phone itself.
-2. In the portal, choose **Add phone** on Home or open **Phones → Add phone**. Name the phone, select its channels under **Phone channels**, and choose **Create pairing code**.
-3. In the Android app, enter the gateway address and the 8-digit pairing code. Choose the services you want this phone to handle, or use portal settings. Complete the permission checklist and tap **Start gateway**.
-   Choose **SMS only** or **Calls only** to show and run only the service you need. Workspace defaults can be changed in portal Settings.
-4. Wait for the phone to show **Online** in the portal. To add another phone, open **Phones → Add phone** and generate a new code. Select a phone to view its activity or change its settings.
-
-### 3. Send a test and connect your application
-
-1. Open **SMS** in the portal, choose **Send SMS**, and select **Test**. Submit a test message and check **Activity**. Test mode simulates the result without sending through the phone.
-2. To try the paired phone, choose **Live** and the handset route. Send one message to a test number you have permission to contact. For WhatsApp through the phone, see [WhatsApp setup](docs/WHATSAPP-PHONE.md).
-3. Open **API keys → Create key**. Use the **Dispatch** scope to send messages and copy the secret into your application's server environment as `HTTPPHONE_API_KEY`. For an encrypted key, open **Manage → View secret → Copy secret** to copy it again. If you lost an older secret, **Rotate secret** issues a new one and invalidates the old one. The local launcher configures encryption automatically. For self-hosting, configure `HTTPPHONE_DATA_KEY` before creating or rotating keys.
-4. See the [developer contract](docs/DEVELOPER.md) for API examples and use **Webhooks** to receive delivery updates.
+1. **Host** the portal (`./httpphone up`, or VPS/Docker for production).
+2. **Pair** the app with portal URL + 8-digit code.
+3. **Your backend** calls `POST /v1/messages` or `POST /v1/calls`.
+4. **App** polls, sends the SMS or dials, reports status.
+5. **Webhook** — signed job events to your site.
 
 ## Verify
 
 ```sh
+./httpphone test
 PYTHONPATH=backend .venv/bin/python -m unittest discover -s backend/tests -v
 npm --prefix frontend run build
-gitleaks detect --source . --no-git --redact -c .gitleaks.toml
 ```
 
-## Pilot
+## Production pilot
 
-Copy `.env.example` to `.env`, then `docker compose up --build -d` (or Uvicorn behind HTTPS). One gateway process per SQLite database.
+Copy `.env.example` to `.env`, then `docker compose up --build -d` (or Uvicorn behind HTTPS). One gateway process per SQLite database. See [DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## License
 
-[MIT](LICENSE). Third-party components are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE). Third-party components: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react'
 import {
-  Activity, Check, ChevronRight, Code, Copy, Inbox, KeyRound, LogOut, MessageSquare, MessageSquareText,
+  Activity, Check, ChevronRight, Code, Copy, Inbox, KeyRound, Layers, LogOut, MessageCircle, MessageSquare, MessageSquareText,
   PhoneCall, Plus, RefreshCw, RotateCw, Search, Send, Settings, ShieldCheck, SlidersHorizontal, Smartphone,
   Trash2, Webhook, X, House, Zap, Gauge,
 } from 'lucide-react'
@@ -14,13 +14,14 @@ export function Icon({ as: Glyph, size = 18, ...rest }: { as: IconType; size?: n
 }
 
 export const icons = {
-  add: Plus, check: Check, chevron: ChevronRight, close: X, copy: Copy, inbox: Inbox, key: KeyRound,
-  logout: LogOut, manage: SlidersHorizontal, refresh: RefreshCw, rotate: RotateCw, search: Search,
-  send: Send, trash: Trash2, activity: Activity, zap: Zap, gauge: Gauge,
+  add: Plus, chat: MessageSquare, check: Check, chevron: ChevronRight, close: X, copy: Copy, inbox: Inbox, key: KeyRound,
+  layers: Layers, logout: LogOut, manage: SlidersHorizontal, phone: PhoneCall, refresh: RefreshCw, rotate: RotateCw,
+  search: Search, send: Send, trash: Trash2, whatsapp: MessageCircle, activity: Activity, zap: Zap, gauge: Gauge,
 } as const
 
 const pageIcons: Record<string, IconType> = {
   Overview: House,
+  Send: Send,
   'Phone gateway': Smartphone,
   'Device logs': Activity,
   SMS: MessageSquare,
@@ -33,6 +34,8 @@ const pageIcons: Record<string, IconType> = {
   Webhooks: Webhook,
   'API keys': KeyRound,
   Settings: Settings,
+  'Android app': Smartphone,
+  'How it works': Zap,
 }
 export const pageIcon = (page: string): IconType => pageIcons[page] ?? Activity
 
@@ -83,8 +86,9 @@ export function Notice({ children, error = false, info = false }: { children: Re
 
 export function WhatsAppPhoneRequirements() {
   return <div className="notice info whatsapp-requirements">
-    <strong>Paired Android phone · testing only</strong>
-    <p>The message comes from the account signed in to regular WhatsApp on the sending phone. Keep the screen awake and unlocked until the send finishes.</p>
-    <p>Open WhatsApp and clear any fingerprint or App Lock prompt. Start the HTTPPhone gateway and enable its Android Accessibility service.</p>
+    <strong>WhatsApp via paired phone (like SMS from the portal)</strong>
+    <p>Queue a message here; the HTTPPhone app on the phone opens WhatsApp and taps Send. No Meta API required.</p>
+    <p>One-time setup: turn on <strong>HTTPPhone WhatsApp automation</strong> in Android Accessibility, sign in to WhatsApp, disable battery restrictions for HTTPPhone, and allow the screen to unlock when a job runs. Android cannot bypass your lock PIN — keep the phone unlocked or use a short timeout.</p>
+    <p>Testing only: “Sent” means Send was pressed on the phone — no delivery or read receipt.</p>
   </div>
 }

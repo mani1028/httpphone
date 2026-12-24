@@ -12,11 +12,11 @@ const channels: { id: Channel; name: string; page: string }[] = [
 ]
 const testNumber = '+12025550123'
 
-function simulatorExample(channel: Channel, lang: Language) {
-  const path = channel === 'voice' ? '/v1/calls' : '/v1/messages'
+function handsetExample(channel: Channel, lang: Language) {
+  const path = channel === 'voice' ? '/api/v1/voice/call' : `/api/v1/${channel}/send`
   const payload = channel === 'voice'
-    ? { provider: 'simulator', recipient: testNumber }
-    : { channel, provider: 'simulator', recipient: testNumber, text: 'HTTPPhone test' }
+    ? { provider: 'handset', recipient: testNumber }
+    : { provider: 'handset', recipient: testNumber, text: 'HTTPPhone test' }
   if (lang === 'curl') {
     return [
       'curl -sS --fail-with-body --max-time 15 \\',
@@ -109,13 +109,13 @@ export function DeveloperPage({ status, paired, openKeys, openRoutes, openWebhoo
   ].join('\n')
   return <div className="integrate-page">
     <section className="panel integrate-hero" aria-label="How HTTPPhone works">
-      <span className="integrate-pill">Free local testing</span>
-      <h2>Test without a phone</h2>
-      <p>Your app calls HTTPPhone. The simulator returns test delivery results without contacting a carrier, phone, or WhatsApp account. When you’re ready, choose a live provider on your gateway.</p>
+      <span className="integrate-pill">Direct phone gateway</span>
+      <h2>Send through your paired phone</h2>
+      <p>Your app calls HTTPPhone, and your paired Android phone delivers SMS, calls, or WhatsApp directly through its SIM.</p>
     </section>
 
     <Step step={1} title="Set up your backend">
-      <p className="muted">Create an API key with <strong>Send messages &amp; calls</strong> access. Leave it unbound to a phone for simulator tests. Keep the key on your backend, never in browser code or an APK.</p>
+      <p className="muted">Create an API key with <strong>Send messages &amp; calls</strong> access (workspace-wide or pinned to one phone). Keep the key on your backend, never in browser code or an APK.</p>
       {isAdmin && <button type="button" className="secondary" onClick={openKeys}><Icon as={icons.key} size={16} />Open API keys</button>}
       {!isAdmin && <p className="muted">Ask a workspace admin for an unbound send key if you don’t have one.</p>}
       <details className="sample-more">
@@ -132,7 +132,7 @@ export function DeveloperPage({ status, paired, openKeys, openRoutes, openWebhoo
       </details>
     </Step>
 
-    <Step step={2} title="Send a simulated request">
+    <Step step={2} title="Send a request through your phone">
       <div className="integrate-choices">
         <fieldset>
           <legend>Channel</legend>
@@ -153,7 +153,7 @@ export function DeveloperPage({ status, paired, openKeys, openRoutes, openWebhoo
         </fieldset>
       </div>
       {!status.services[channel] && <p className="notice info">This channel is paused in your workspace. Ask an admin to enable it in Settings before running this example here.</p>}
-      <CopyBlock key={channel + ':' + lang} title={active.name + ' simulator request'} code={simulatorExample(channel, lang)} />
+      <CopyBlock key={channel + ':' + lang} title={active.name + ' handset request'} code={handsetExample(channel, lang)} />
       <p className="muted integrate-footnote">Run the example from your terminal or backend. HTTP 202 means the job was queued, not delivered.</p>
       <details className="sample-more">
         <summary>Check the job status or use webhooks</summary>
@@ -164,8 +164,8 @@ export function DeveloperPage({ status, paired, openKeys, openRoutes, openWebhoo
       </details>
     </Step>
 
-    <Step step={3} title="Choose a live provider">
-      <p className="muted">Configure live credentials on the gateway server, not in your app. Keep the same HTTPPhone endpoint and replace the simulator provider in your backend request with a matching live provider below. Use your own approved test recipient when trying a live route.</p>
+    <Step step={3} title="Available routes">
+      <p className="muted">Pair an Android phone for <code>handset</code>, or use an optional server route below when configured.</p>
       <dl className="integrate-routes">
         <div><dt>Android handset <span>{paired ? 'Paired here' : 'Setup required'}</span></dt>
           <dd><code>handset</code> · SIM SMS and dial-out calls. Pair an Android phone first.</dd></div>

@@ -7,18 +7,23 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 import httpx
-from fastapi import Depends, FastAPI, Header, Query, Request, Response
+from fastapi import Depends, FastAPI, Header, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi import Path as PathParam
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from . import accounts, business, handset, signin, voiceagents, webcall
+from . import accounts, business, handset, lab, signin, voiceagents, webcall
+from .call_audio import CallAudio
 from .config import Settings
 from .providers import Providers
+from .sim_sip import SimSIP
+from . import whatsapp
 from .store import ACTIVE, FINAL, KEEP, MAX_LIMIT_PER_MINUTE, Actor, Problem, Store
 from .throttle import Throttle
 
@@ -38,12 +43,26 @@ class Input(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
+class WhatsAppImage(Input):
+    id: str | None = Field(default=None, pattern=r"^[0-9]{1,64}$")
+    base64: str | None = Field(default=None, min_length=8, max_length=65536, pattern=r"^[A-Za-z0-9+/]+={0,2}$")
+    mimetype: Literal["image/jpeg", "image/png"] | None = None
+
+
+class WhatsAppTemplate(Input):
+    name: str = Field(pattern=r"^[a-z0-9_]{1,128}$")
+    language: str = Field(pattern=r"^[a-z]{2,3}(_[A-Z]{2})?$")
+    parameters: list[Annotated[str, Field(min_length=1, max_length=500)]] = Field(default_factory=list, max_length=20)
+
+
 class SMS(Input):
     """Outbound SMS or WhatsApp text."""
+    media: WhatsAppImage | None = None
+    template: WhatsAppTemplate | None = None
     channel: Literal["sms", "whatsapp"] = "sms"
     recipient: Phone
     text: str = Field(min_length=1, max_length=1200)
-    provider: Literal["simulator", "android", "handset"] = "simulator"
+    provider: Literal["android", "handset", "meta", "openwa"] = "handset"
     sim_slot: int | None = Field(default=None, ge=1, le=2)
     ttl: int = Field(default=300, ge=30, le=86400)
     device: str | None = Field(default=None, pattern=PHONE_ID_PATTERN)  # provider handset: send from this phone only
@@ -53,17 +72,24 @@ class Call(Input):
     recipient: Phone
     agent: str = Field(default="", max_length=100, pattern=r"^[a-zA-Z0-9._-]*$")
     text: str = Field(default="", max_length=600)
-    provider: Literal["simulator", "handset", "web", "bluetooth"] = "simulator"
+    provider: Literal["handset", "web", "bluetooth", "sim_sip"] = "handset"
     sim_slot: int | None = Field(default=None, ge=1, le=2)
-    ttl: int = Field(default=60, ge=30, le=300)
+    ttl: int = Field(default=600, ge=30, le=3600)
     device: str | None = Field(default=None, pattern=PHONE_ID_PATTERN)  # provider handset: call from this phone only
     invite: bool = False  # web calls only: text the join link to the recipient through the paired phone
+    relay_fallback: bool = False  # handset voice only: mute local earpiece on the phone (no SIM bridge audio)
 
 
 class Consent(Input):
     recipient: Phone
     channel: Channel
     evidence: str = Field(default="", max_length=400)
+
+
+class HandsetTestCall(Input):
+    recipient: Phone
+    provider: Literal["handset", "sim_sip"] = "sim_sip"
+    agent: str = Field(default="welcome", max_length=100, pattern=r"^[a-zA-Z0-9._-]*$")
 
 
 class Preferences(Input):
@@ -74,9 +100,11 @@ class Preferences(Input):
 
 
 class WhatsAppMessage(Input):
+    media: WhatsAppImage | None = None
+    template: WhatsAppTemplate | None = None
     recipient: Phone
-    text: str = Field(min_length=1, max_length=1000)
-    provider: Literal["simulator", "handset"] = "simulator"
+    text: str = Field(default="", max_length=1000)
+    provider: Literal["handset", "meta", "openwa"] = "handset"
     ttl: int = Field(default=300, ge=30, le=86400)
     device: str | None = Field(default=None, pattern=PHONE_ID_PATTERN)  # provider handset: send from this phone only
 
@@ -110,6 +138,8 @@ def apply_key_device(request: Request, provider: str, device: str | None) -> str
     bound = getattr(request.state, "key_device", "") or ""
     if not bound:
         return device
+    if provider in {"openwa", "meta"}:
+        raise Problem(403, "Server messaging requires a workspace key")
     if provider in HANDSET_PROVIDERS:
         if device and device != bound:
             raise Problem(403, "This API key is tied to a different phone")
@@ -128,6 +158,12 @@ class PhonePair(Input):
 class PhonePull(Input):
     channels: list[Literal["sms", "voice", "whatsapp"]] | None = Field(default=None, max_length=3)
     wait_ms: int = Field(default=0, ge=0, le=VOICE_WAIT_MAX_MS)
+    bridge_cellular_ready: bool | None = None
+    bridge_detail: str = Field(default="", max_length=240)
+    whatsapp_installed: bool | None = None
+    whatsapp_access_on: bool | None = None
+    whatsapp_ready: bool | None = None
+    whatsapp_screen_available: bool | None = None
 
 
 class PairingCode(Input):
@@ -182,7 +218,7 @@ class WebhookSettings(Input):
 class OTPStart(Input):
     recipient: Phone
     purpose: str = Field(min_length=1, max_length=60, pattern=r"^[A-Za-z0-9._-]+$")
-    provider: Literal["simulator", "handset_whatsapp"] = "simulator"
+    provider: Literal["handset", "handset_whatsapp"] = "handset"
     device: str | None = Field(default=None, pattern=PHONE_ID_PATTERN)
 
 
@@ -206,7 +242,7 @@ class OptOut(Input):
 class Campaign(Input):
     name: str = Field(min_length=1, max_length=80)
     channel: Channel
-    provider: Literal["simulator"] = "simulator"
+    provider: Literal["handset"] = "handset"
     text: str = Field(default="", max_length=1200)
     recipients: list[Phone] = Field(min_length=1, max_length=business.CAMPAIGN_CAP)
 
@@ -259,6 +295,23 @@ def permit(required):
     return dependency
 
 
+def permit_call_audio(user=Depends(identity)):
+    workspace, scope = user
+    if scope not in {"admin", "dispatch"}:
+        raise Problem(403, "The key does not have the required scope")
+    return workspace
+
+
+class HashedStaticFiles(StaticFiles):
+    """Vite writes a content hash into every /assets file name, so browsers may cache them forever."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        if response.status_code in (200, 304):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
+
 def create_app(settings=None, transport=None):
     # All app-side waiting is bounded and stays on the event loop, never on a SQLite connection.
     waiting_calls: dict[tuple[str, str], asyncio.Event] = {}
@@ -305,6 +358,25 @@ def create_app(settings=None, transport=None):
                             raise
 
             store.webhook_committed = wake_webhooks
+            audio_server = None
+            app.state.call_audio = None
+            if settings_.call_audio_port:
+                relay = CallAudio(settings_.call_audio_upstream_port)
+                audio_server = await asyncio.start_server(relay.relay, "127.0.0.1", settings_.call_audio_port)
+                app.state.call_audio = relay
+            sim_server = None
+            if settings_.sim_sip_audio_port:
+                providers.sim_sip = SimSIP(providers, app.state.web_calls.agents)
+                try:
+                    await providers.sim_sip.recover()
+                    sim_server = await asyncio.start_server(
+                        providers.sim_sip.serve_audio, "127.0.0.1", settings_.sim_sip_audio_port,
+                    )
+                except OSError:
+                    if audio_server is not None:
+                        audio_server.close()
+                        await audio_server.wait_closed()
+                    raise
             tasks = [asyncio.create_task(providers.drain(channel, event), name=channel)
                      for channel, event in wake.items()]
             tasks.append(asyncio.create_task(providers.maintenance(), name="maintenance"))
@@ -316,12 +388,28 @@ def create_app(settings=None, transport=None):
                 yield
             finally:
                 store.webhook_committed = None
+                if audio_server is not None:
+                    audio_server.close()
+                    await app.state.call_audio.close()
+                    await audio_server.wait_closed()
                 for task in tasks:
                     task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
+                if sim_server is not None:
+                    sim_server.close()
+                    await providers.sim_sip.close()
+                    await sim_server.wait_closed()
                 await providers.close()
 
     app = FastAPI(title="HTTPPhone", version="0.2.0", lifespan=lifespan)
+    # Compress portal JS/CSS/JSON (the main bundle is ~400 KB raw). Level 6 saves most of the bytes at far less CPU
+    # than level 9. Live call audio and APK downloads are already compact or streamed, so leave them untouched.
+    app.add_middleware(
+        GZipMiddleware, minimum_size=1024, compresslevel=6,
+        exclude_content_types=DEFAULT_EXCLUDED_CONTENT_TYPES + (
+            "application/octet-stream", "application/vnd.android.package-archive",
+        ),
+    )
     app.state.throttle = Throttle()
     app.state.challenges = accounts.Challenges()
     signin.mount(app, client_address, uses_https, permit)
@@ -336,14 +424,17 @@ def create_app(settings=None, transport=None):
         response = await call_next(request)
         if secure:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-        if request.url.path.startswith("/v1/"):
+        if request.url.path.startswith(("/v1/", "/api/v1/")):
             response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Frame-Options"] = "DENY"
         if request.url.path == "/":
+            sip_wss = request.app.state.store.settings.sip_wss_url
+            sip_origin = f" wss://{urlsplit(sip_wss).netloc}" if sip_wss else ""
             response.headers["Content-Security-Policy"] = (
-                "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+                f"default-src 'self'; connect-src 'self'{sip_origin}; img-src 'self' data:; "
+                "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
             )
         return response
 
@@ -388,6 +479,106 @@ def create_app(settings=None, transport=None):
             data["name"] = data["phones"][0]["name"]
         return data
 
+    @app.get("/v1/sim-bridge")
+    async def sim_bridge(request: Request, workspace=Depends(permit("dispatch"))):
+        if request.state.key_device:
+            raise Problem(403, "Requires a workspace key")
+        settings_ = request.app.state.store.settings
+        if workspace != settings_.live_workspace:
+            raise Problem(403, "SIM voice is not available for this workspace")
+        body = await _voice_readiness_workspace(request, workspace)
+        issue = next(
+            ((c["detail"] or c["label"]).strip() for c in body["checks"] if not c["ok"] and c.get("required", True)),
+            "",
+        )
+        return {
+            "available": body["ready"],
+            "message": issue or "Phone registered. Use Echo to verify audio.",
+            "voice_readiness": body,
+        }
+
+    async def _voice_readiness_workspace(request: Request, workspace: str):
+        from . import voice_readiness
+
+        store = request.app.state.store
+        providers = request.app.state.providers
+        bridge = providers.sim_sip
+        if request.state.key_device or not providers.available(workspace, "sim_sip"):
+            return voice_readiness.compose([
+                voice_readiness._check("access", "Workspace SIM voice", False, "Requires workspace dispatch access."),
+            ])
+        voice_engine_issue = ""
+        if bridge:
+            if bridge.uncertain:
+                voice_engine_issue = "A prior hangup is unconfirmed. Check HTTPPhone Voice Engine before dialing."
+            elif bridge.session:
+                voice_engine_issue = "The SIM bridge already has a call."
+            else:
+                voice_engine_issue = await bridge.registration_issue()
+        handset_issue = await asyncio.to_thread(handset.sim_bridge_phone_issue, store, workspace)
+        return voice_readiness.full_for_workspace(
+            store.settings, workspace, voice_engine_issue, handset_issue,
+        )
+
+    @app.get("/v1/voice-readiness")
+    async def voice_readiness_workspace(request: Request, workspace=Depends(permit("dispatch"))):
+        if request.state.key_device:
+            raise Problem(403, "Requires a workspace key")
+        return await _voice_readiness_workspace(request, workspace)
+
+    @app.get("/callbacks/whatsapp/meta")
+    def verify_meta(request: Request):
+        config = request.app.state.store.settings
+        query = request.query_params
+        if not config.meta_verify or query.get("hub.mode") != "subscribe" or not hmac.compare_digest(
+                query.get("hub.verify_token", "").encode(), config.meta_verify.encode()):
+            raise Problem(403, "Invalid verification token")
+        return Response(query.get("hub.challenge", ""), media_type="text/plain")
+
+    @app.post("/callbacks/whatsapp/{provider}")
+    async def whatsapp_event(request: Request, provider: Literal["meta", "openwa"]):
+        providers = request.app.state.providers
+        config = providers.settings
+        secret = config.meta_app_secret if provider == "meta" else config.openwa_hook_secret
+        if not secret or not providers.available(config.live_workspace, provider):
+            raise Problem(404, "Callback unavailable")
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > 1048576:
+                raise Problem(413, "Event exceeds size limit")
+            body.extend(chunk)
+        signature = request.headers.get("X-Hub-Signature-256" if provider == "meta" else "X-OpenWA-Signature", "")
+        expected = "sha256=" + hmac.digest(secret.encode(), body, "sha256").hex()
+        if not hmac.compare_digest(signature.encode(), expected.encode()):
+            raise bad_signature(request, "Invalid WhatsApp signature")
+        try:
+            await whatsapp.receive(providers, provider, body)
+        except httpx.HTTPError:
+            raise Problem(503, "Private engine unavailable")
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise Problem(422, "Invalid WhatsApp event")
+        return {"received": True}
+
+    @app.get("/api/v1/connections")
+    def connections(request: Request, workspace=Depends(permit("read"))):
+        phones = visible_phones(request, workspace)["phones"]
+        accounts = [] if request.state.key_device else [
+            {"provider": p, "status": "configured"} for p in ("meta", "openwa")
+            if request.app.state.providers.available(workspace, p)]
+        return {"phones": phones, "whatsapp": accounts}
+
+    @app.post("/api/v1/connections/openwa/{action}")
+    async def manage_whatsapp(request: Request, action: Literal["start", "qr", "status", "logout"],
+                              workspace=Depends(permit("admin"))):
+        providers = request.app.state.providers
+        if request.state.key_device or not providers.available(workspace, "openwa"):
+            raise Problem(404, "WhatsApp connection unavailable")
+        try:
+            return await whatsapp.manage(providers, action)
+        except (httpx.HTTPError, KeyError, ValueError, TypeError):
+            raise Problem(502, "Could not reach the private WhatsApp engine")
+
+    @app.get("/api/v1/status")
     @app.get("/v1/status")
     def status(request: Request, user=Depends(identity)):
         workspace, scope = user
@@ -398,11 +589,25 @@ def create_app(settings=None, transport=None):
             "key_device": getattr(request.state, "key_device", "") or "",
             "services": store.preferences(workspace),
             "providers": {**{provider: providers.available(workspace, provider)
-                             for provider in ("android", "handset", "web", "simulator")},
-                          **({"bluetooth": True} if providers.available(workspace, "bluetooth") else {})},
+                             for provider in ("android", "handset", "web")},
+                          **{provider: True for provider in ("bluetooth", "sim_sip", "meta", "openwa")
+                             if not request.state.key_device and providers.available(workspace, provider)}},
             "web_agents": list(request.app.state.web_calls.agents),
+            **({"sim_agents": list(providers.sim_sip.agents)}
+               if providers.available(workspace, "sim_sip") and not request.state.key_device
+               and scope in {"admin", "dispatch"} else {}),
             "capabilities": {
                 "web_invite": bool(store.settings.public_url) and handset.status(store, workspace)["paired"],
+                "call_audio": scope in {"admin", "dispatch"} and (providers.available(workspace, "sim_sip") or (
+                    bool(request.app.state.call_audio) and providers.available(workspace, "bluetooth"))),
+                "dev_sim_voice": (
+                    not request.state.key_device and providers.available(workspace, "sim_sip")
+                ),
+                "sim_bridge_handset_ready": (
+                    not request.state.key_device
+                    and providers.available(workspace, "sim_sip")
+                    and not handset.sim_bridge_phone_issue(store, workspace)
+                ),
             },
             "android_events_enabled": providers.available(workspace, "android") and bool(store.settings.android_webhook_secret),
             "limit_per_minute": store.rate_limit(workspace),
@@ -419,6 +624,20 @@ def create_app(settings=None, transport=None):
                 else "handset_primary"
             ),
         }
+
+    @app.get("/v1/lab/summary")
+    def lab_summary(request: Request, user=Depends(identity)):
+        workspace, scope = user
+        if scope != "admin":
+            raise Problem(403, "Admin access required")
+        return lab.summary(request, workspace, request.app.state.store, request.app.state.providers)
+
+    @app.post("/v1/lab/run")
+    async def lab_run(request: Request, user=Depends(identity)):
+        workspace, scope = user
+        if scope != "admin":
+            raise Problem(403, "Admin access required")
+        return await lab.run_checks(request, workspace, request.app.state.store, request.app.state.providers)
 
     @app.get("/v1/metrics")
     def metrics(request: Request, workspace=Depends(permit("read"))):
@@ -518,14 +737,22 @@ def create_app(settings=None, transport=None):
             if not await asyncio.to_thread(handset.phone_exists, request.app.state.store, workspace, payload.device):
                 raise Problem(404, "Phone not found in this workspace")
         elif not providers.available(workspace, payload.provider):
+            if payload.provider == "sim_sip":
+                raise Problem(409, "SIM audio bridge is disabled for this workspace. Configure the private HTTPPhone Voice Engine connection and allowed test numbers, then register the phone SIP bridge.")
             raise Problem(409, "Provider is not configured for this workspace")
         if idem.startswith("campaign:"):
             raise Problem(422, "Reserved idempotency key prefix")
         if isinstance(payload, SMS):
             channel = payload.channel
+            if payload.template and (channel != "whatsapp" or payload.provider != "meta" or payload.media):
+                raise Problem(422, "Approved text templates require the Meta WhatsApp route")
+            if payload.media:
+                whatsapp.validate_image(payload.provider, payload.media)
+            if channel != "whatsapp" and payload.provider in {"meta", "openwa"}:
+                raise Problem(422, "This provider requires the WhatsApp channel")
             if channel == "whatsapp":
-                if payload.provider not in {"simulator", "handset"}:
-                    raise Problem(422, "WhatsApp accepts provider handset or simulator")
+                if payload.provider not in {"handset", "meta", "openwa"}:
+                    raise Problem(422, "Unsupported WhatsApp provider")
                 if payload.provider == "handset" and payload.text and len(payload.text) > 1000:
                     raise Problem(422, "Phone WhatsApp messages are limited to 1000 characters")
                 if payload.sim_slot:
@@ -540,6 +767,17 @@ def create_app(settings=None, transport=None):
             raise Problem(403, "Bluetooth AI calls require a workspace dispatch key, not a phone-bound key")
         if payload.provider == "bluetooth" and (payload.text or payload.agent or payload.sim_slot):
             raise Problem(422, "Bluetooth calls use the assigned AI4Calling agent and the phone’s configured SIM")
+        if payload.provider == "sim_sip":
+            if getattr(request.state, "key_device", ""):
+                raise Problem(403, "SIM SIP calls require a workspace dispatch key")
+            if payload.text or payload.sim_slot:
+                raise Problem(422, "Select an agent. The SIP companion controls the SIM slot.")
+            if payload.recipient not in providers.settings.sim_sip_numbers:
+                raise Problem(403, "Only configured SIM SIP test numbers can be called")
+            agent = payload.agent or "echo"
+            if agent not in providers.sim_sip.agents:
+                raise Problem(422, "The requested SIM SIP agent is unavailable")
+            payload = payload.model_copy(update={"agent": agent})
         if payload.provider == "web":
             registry = request.app.state.web_calls.agents
             if payload.text:
@@ -554,12 +792,26 @@ def create_app(settings=None, transport=None):
                 raise Problem(409, "Inviting by SMS needs a paired phone and HTTPPHONE_PUBLIC_URL")
         if payload.provider == "handset" and channel == "voice" and payload.text:
             raise Problem(422, "Handset dial does not support spoken text")
+        if getattr(payload, "relay_fallback", False):
+            if payload.provider != "handset" or channel != "voice":
+                raise Problem(422, "Relay fallback applies only to handset voice calls")
+            if payload.agent:
+                raise Problem(422, "Relay fallback cannot use an agent. Fix the SIM bridge or use a web call.")
+            sim = providers.sim_sip
+            if sim and providers.available(workspace, "sim_sip"):
+                issue = await sim.registration_issue()
+                if not issue and not sim.uncertain:
+                    raise Problem(409, "SIM bridge is available. Use provider sim_sip instead of relay fallback.")
         if payload.provider == "handset" and getattr(payload, "device", None):
             if not await asyncio.to_thread(
                 handset.device_allows_channel, request.app.state.store, workspace, payload.device, channel,
             ):
                 raise Problem(409, "This channel is not enabled for that phone")
-        job = await asyncio.to_thread(request.app.state.store.submit, workspace, channel, payload.model_dump(), idem)
+        data = payload.model_dump()
+        for optional in ("media", "template"):
+            if data.get(optional) is None:
+                data.pop(optional, None)
+        job = await asyncio.to_thread(request.app.state.store.submit, workspace, channel, data, idem)
         request.app.state.wake[channel].set()
         if channel == "voice" and payload.provider == "handset":
             wake_phones(workspace)
@@ -573,10 +825,22 @@ def create_app(settings=None, transport=None):
         """Send SMS or WhatsApp. Use channel sms|whatsapp and matching provider (default channel sms)."""
         return await submit(request, workspace, payload.channel, payload, idem)
 
+    @app.post("/api/v1/sms/send", status_code=202)
+    async def sms_send(request: Request, payload: SMS, idem: Idempotency, workspace=Depends(permit("dispatch"))):
+        if payload.channel != "sms":
+            raise Problem(422, "This endpoint sends SMS")
+        return await send(request, payload, idem, workspace)
+
+    @app.post("/api/v1/whatsapp/send", status_code=202)
     @app.post("/v1/whatsapp/messages", status_code=202)
     async def whatsapp_send(request: Request, payload: WhatsAppMessage, idem: Idempotency, workspace=Depends(permit("dispatch"))):
         """Alias for POST /v1/messages with channel whatsapp (same fields)."""
         body = payload.model_dump()
+        if not body["text"]:
+            if payload.template:
+                body["text"] = payload.template.name
+            else:
+                raise Problem(422, "Provide message or caption text")
         return await send(request, SMS(channel="whatsapp", **body), idem, workspace)
 
     def join_link(request, job):
@@ -586,6 +850,7 @@ def create_app(settings=None, transport=None):
         base = request.app.state.store.settings.public_url or f"{'https' if uses_https(request) else request.url.scheme}://{request.headers.get('host', '')}"
         return {**job, "join_url": webcall.join_url(base, request.app.state.web_calls.token(job["id"]))}
 
+    @app.post("/api/v1/voice/call", status_code=202)
     @app.post("/v1/calls", status_code=202)
     async def call(request: Request, payload: Call, idem: Idempotency, workspace=Depends(permit("dispatch"))):
         return join_link(request, await submit(request, workspace, "voice", payload, idem))
@@ -594,14 +859,14 @@ def create_app(settings=None, transport=None):
     async def create_otp(request: Request, payload: OTPStart, idem: Idempotency, workspace=Depends(permit("otp"))):
         if idem.startswith("campaign:"):
             raise Problem(422, "Invalid idempotency key")
-        if payload.provider == "handset_whatsapp" and not (
+        if payload.provider in {"handset", "handset_whatsapp"} and not (
             await asyncio.to_thread(handset.status, request.app.state.store, workspace)
         )["paired"]:
             raise Problem(409, "Pair an Android phone first")
         device = apply_key_device(request, payload.provider, payload.device)
         data = payload.model_dump()
         if device:
-            if payload.provider == "handset_whatsapp" and not await asyncio.to_thread(
+            if not await asyncio.to_thread(
                 handset.phone_exists, request.app.state.store, workspace, device
             ):
                 raise Problem(404, "Phone not found in this workspace")
@@ -660,7 +925,7 @@ def create_app(settings=None, transport=None):
         store = request.app.state.store
         with store.connection() as db:
             record = business.campaign_row(db, workspace, campaign)
-        if record["provider"] != "simulator":
+        if record["provider"] != "handset":
             raise Problem(409, "Promotional route is not configured")
         result = await asyncio.to_thread(business.campaign_launch, store, workspace, campaign)
         request.app.state.wake[record["channel"]].set()
@@ -704,6 +969,32 @@ def create_app(settings=None, transport=None):
         response.headers["X-Total-Count"] = str(
             store.handset_activity_total(workspace, channel, device_arg, recipient, status, since, until))
         return rows
+
+    def phone_token(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]):
+        if not credentials or len(credentials.credentials) > 128:
+            raise Problem(401, "Phone credential required")
+        return credentials.credentials
+
+    @app.get("/v1/handset/voice-readiness")
+    async def voice_readiness_handset(request: Request, token=Depends(phone_token)):
+        from . import voice_readiness
+
+        store = request.app.state.store
+        providers = request.app.state.providers
+        with store.connection() as db:
+            device = handset.auth(store, db, token)
+            enabled, _ = handset._pull_channels(db, store, device, None)
+        dev = handset._voice_device_readiness(device) if "voice" in enabled else None
+        body = voice_readiness.lightweight_for_pull(store.settings, device["workspace"], dev)
+        if providers.available(device["workspace"], "sim_sip") and providers.sim_sip and "voice" in enabled:
+            voice_engine = await providers.sim_sip.registration_issue()
+            checks = list(body["checks"]) + [
+                voice_readiness._check(
+                    "voice_engine_registration", "PBX sees phone (SIP)", not bool(voice_engine), voice_engine or "Online.",
+                ),
+            ]
+            body = voice_readiness.compose(checks)
+        return body
 
     @app.get("/v1/handset/{device_id}")
     def handset_detail(request: Request, device_id: str, workspace=Depends(permit("read"))):
@@ -759,10 +1050,34 @@ def create_app(settings=None, transport=None):
             request.app.state.store, payload.code, payload.name, client_address(request), channels=payload.channels,
         )
 
-    def phone_token(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]):
-        if not credentials or len(credentials.credentials) > 128:
-            raise Problem(401, "Phone credential required")
-        return credentials.credentials
+    @app.post("/v1/handset/test-call", status_code=202)
+    async def handset_test_call(request: Request, payload: HandsetTestCall, token=Depends(phone_token)):
+        """Paired phone: queue a consenting test call without a workspace API key."""
+        store = request.app.state.store
+
+        def device_for_token():
+            with store.connection() as db:
+                return handset.auth(store, db, token)
+
+        device = await asyncio.to_thread(device_for_token)
+        workspace = device["workspace"]
+
+        def voice_enabled():
+            with store.connection() as db:
+                return handset.enabled_channel_list(db, store, workspace, device["id"])
+
+        enabled = await asyncio.to_thread(voice_enabled)
+        if "voice" not in enabled:
+            raise Problem(409, "Enable the Voice channel for this phone in the portal")
+        call = Call(
+            recipient=payload.recipient,
+            provider=payload.provider,
+            agent=payload.agent if payload.provider == "sim_sip" else "",
+            device=device["id"] if payload.provider == "handset" else None,
+            ttl=120,
+        )
+        idem = request.headers.get("idempotency-key") or f"handset-test:{device['id']}:{int(time.time())}"
+        return await submit(request, workspace, "voice", call, idem)
 
     @app.post("/v1/handset/pull")
     async def handset_pull(request: Request, payload: PhonePull | None = None, token=Depends(phone_token)):
@@ -770,7 +1085,20 @@ def create_app(settings=None, transport=None):
         channels = payload.channels if payload else None
         wait_ms = payload.wait_ms if payload and channels == ["voice"] else 0
         revision = voice_revision
-        result = await asyncio.to_thread(handset.pull, store, token, channels, include_route=bool(wait_ms))
+        bridge_ready = payload.bridge_cellular_ready if payload else None
+        bridge_detail = payload.bridge_detail if payload else ""
+        wa_kwargs = {}
+        if payload:
+            wa_kwargs = {
+                "whatsapp_installed": payload.whatsapp_installed,
+                "whatsapp_access_on": payload.whatsapp_access_on,
+                "whatsapp_ready": payload.whatsapp_ready,
+                "whatsapp_screen_available": payload.whatsapp_screen_available,
+            }
+        result = await asyncio.to_thread(
+            handset.pull, store, token, channels, include_route=bool(wait_ms),
+            bridge_cellular_ready=bridge_ready, bridge_detail=bridge_detail, **wa_kwargs,
+        )
         route = result.pop("_route", None)
         waited_ms = 0
         if (route and not result["job"] and result["enabled_channels"] == ["voice"]
@@ -782,7 +1110,10 @@ def create_app(settings=None, transport=None):
                 # Unrelated workspace changes only cause this extra read, not a premature return.
                 if revision != voice_revision:
                     waited_ms = int((time.monotonic() - started) * 1000)
-                    result = await asyncio.to_thread(handset.pull, store, token, channels)
+                    result = await asyncio.to_thread(
+                        handset.pull, store, token, channels,
+                        bridge_cellular_ready=bridge_ready, bridge_detail=bridge_detail, **wa_kwargs,
+                    )
                 if not result["job"] and result["enabled_channels"] == ["voice"]:
                     try:
                         await asyncio.wait_for(wake.wait(), timeout=max(0, wait_ms / 1000 - (time.monotonic() - started)))
@@ -790,7 +1121,10 @@ def create_app(settings=None, transport=None):
                         pass
                     # Subtract only server time before the final claim from Android's elapsed budget.
                     waited_ms = int((time.monotonic() - started) * 1000)
-                    result = await asyncio.to_thread(handset.pull, store, token, channels)
+                    result = await asyncio.to_thread(
+                        handset.pull, store, token, channels,
+                        bridge_cellular_ready=bridge_ready, bridge_detail=bridge_detail, **wa_kwargs,
+                    )
             finally:
                 waiting_calls.pop(route, None)
         return {**result, "voice_wait_max_ms": VOICE_WAIT_MAX_MS, "voice_waited_ms": waited_ms}
@@ -892,12 +1226,40 @@ def create_app(settings=None, transport=None):
             raise Problem(422, "Invalid Android event") from error
         await asyncio.to_thread(store.receive_sms, config.live_workspace, event)
 
+    @app.get("/api/v1/activity")
+    def unified_activity(request: Request,
+                         limit: int = Query(20, ge=1, le=100),
+                         offset: int = Query(0, ge=0, le=10000),
+                         channel: Literal["", "sms", "voice", "whatsapp"] = "",
+                         recipient: str = Query("", max_length=16, pattern=r"^[+0-9]*$"),
+                         status: str = Query("", max_length=24),
+                         provider: Literal["", "android", "plivo", "msg91", "msg91_whatsapp", "handset", "web", "bluetooth", "sim_sip", "meta", "openwa"] = "",
+                         device: str | None = Query(None, pattern=PHONE_ID_PATTERN),
+                         since: float | None = Query(None, ge=0, le=4102444800, allow_inf_nan=False),
+                         until: float | None = Query(None, ge=0, le=4102444800, allow_inf_nan=False),
+                         workspace=Depends(permit("read"))):
+        if status and status not in ACTIVE | FINAL:
+            raise Problem(422, "Unknown activity status")
+        if since is not None and until is not None and since > until:
+            raise Problem(422, "since must not be after until")
+        bound = getattr(request.state, "key_device", "") or ""
+        if bound:
+            if device and device != bound:
+                raise Problem(403, "This key is limited to one phone")
+            device = bound
+        store = request.app.state.store
+        if device and not handset.phone_exists(store, workspace, device):
+            raise Problem(404, "Phone not found")
+        return store.unified_activity(
+            workspace, device or "", limit, offset, channel, status, provider, recipient, since, until,
+        )
+
     @app.get("/v1/activity/{channel}")
     def history(request: Request, response: Response, channel: Channel, limit: int = Query(20, ge=1, le=100),
                 offset: int = Query(0, ge=0, le=10000),
                 recipient: str = Query("", max_length=16, pattern=r"^[+0-9]*$"),
                 status: str = Query("", max_length=24),
-                provider: Literal["", "live", "simulator", "android", "plivo", "msg91", "msg91_whatsapp", "handset", "web", "bluetooth"] = "",
+                provider: Literal["", "android", "plivo", "msg91", "msg91_whatsapp", "handset", "web", "bluetooth", "sim_sip", "meta", "openwa"] = "",
                 device: str | None = Query(None, pattern=PHONE_ID_PATTERN),
                 since: float | None = Query(None, ge=0, le=4102444800, allow_inf_nan=False),
                 until: float | None = Query(None, ge=0, le=4102444800, allow_inf_nan=False),
@@ -923,12 +1285,24 @@ def create_app(settings=None, transport=None):
     @app.get("/v1/activity/{channel}/{job_id}")
     def timeline(request: Request, channel: Channel, job_id: str, workspace=Depends(permit("read")), user=Depends(identity)):
         result = request.app.state.store.timeline(workspace, channel, job_id)
+        if request.state.key_device and result["phone"] != request.state.key_device:
+            raise Problem(404, "Activity not found")
+        sim = request.app.state.providers.sim_sip
+        active = sim.session if sim else None
+        if (result["provider"] == "sim_sip" and user[1] in {"admin", "dispatch"} and not request.state.key_device
+                and active and active.job_id == job_id):
+            result["can_end"] = True
         # Read-only keys never receive the join link: it is a credential for the call.
         return join_link(request, result) if user[1] in {"admin", "dispatch"} else result
 
     @app.post("/v1/activity/{channel}/{job_id}/cancel", status_code=204)
     def cancel(request: Request, channel: Channel, job_id: str, workspace=Depends(permit("dispatch"))):
-        request.app.state.store.cancel(workspace, channel, job_id)
+        store = request.app.state.store
+        if request.state.key_device:
+            job = store.public(store.get(job_id, workspace, channel))
+            if job["phone"] != request.state.key_device:
+                raise Problem(404, "Activity not found")
+        store.cancel(workspace, channel, job_id)
 
     @app.post("/v1/calls/{job_id}/end", status_code=202)
     async def end_call(request: Request, job_id: str, workspace=Depends(permit("dispatch"))):
@@ -939,7 +1313,61 @@ def create_app(settings=None, transport=None):
             if not await asyncio.to_thread(request.app.state.store.transition, job_id, "failed", "Cancelled before the person joined"):
                 raise Problem(409, "Call cannot be ended in its current state")
             return {"status": "ended"}
+        sim = request.app.state.providers.sim_sip
+        if job["provider"] == "sim_sip" and not request.state.key_device and sim and sim.session and sim.session.job_id == job_id:
+            sim.session.end("Ended by API")
+            return {"status": "hangup_requested"}
         raise Problem(409, "Call cannot be ended in its current state")
+
+    async def live_call_relay(workspace, job_id):
+        providers = app.state.providers
+        if workspace != providers.settings.live_workspace:
+            raise Problem(404, "Live call audio is unavailable")
+        job = await asyncio.to_thread(app.state.store.get, job_id, workspace, "voice")
+        relay = {"bluetooth": app.state.call_audio, "sim_sip": providers.sim_sip}.get(job["provider"])
+        if not relay or job_id not in relay.calls:
+            raise Problem(409, "This call has no live audio to listen to")
+        return relay
+
+    @app.get("/v1/calls/{job_id}/audio")
+    async def monitor_call(request: Request, job_id: Annotated[str, PathParam(pattern=PHONE_ID_PATTERN)],
+                           workspace=Depends(permit_call_audio)):
+        if request.state.key_device:
+            raise Problem(404, "Live call audio is unavailable")
+        relay = await live_call_relay(workspace, job_id)
+        return StreamingResponse(relay.listen(job_id), media_type="application/octet-stream",
+                                 headers={"X-Accel-Buffering": "no"})
+
+    @app.websocket("/v1/calls/{job_id}/media")
+    async def monitor_call_media(websocket: WebSocket, job_id: Annotated[str, PathParam(pattern=PHONE_ID_PATTERN)]):
+        """Dev API: same framed PCM as GET /audio; send Authorization: Bearer on the upgrade."""
+        auth = websocket.headers.get("authorization", "")
+        if not auth.lower().startswith("bearer "):
+            await websocket.close(code=4401, reason="Bearer token required")
+            return
+        try:
+            workspace, scope, _who, device = app.state.store.authenticate_actor(auth[7:].strip())
+        except Problem:
+            await websocket.close(code=4403, reason="Invalid credentials")
+            return
+        if scope not in {"admin", "dispatch"} or device:
+            await websocket.close(code=4403, reason="Scope or device not allowed")
+            return
+        try:
+            relay = await live_call_relay(workspace, job_id)
+        except Problem as error:
+            await websocket.close(code=4409 if error.status == 409 else 4404, reason=error.detail[:120])
+            return
+        stream = relay.listen(job_id)
+        if stream is None:
+            await websocket.close(code=4409, reason="No listeners available")
+            return
+        await websocket.accept()
+        try:
+            async for frame in stream:
+                await websocket.send_bytes(frame)
+        except WebSocketDisconnect:
+            pass
 
     root = Path(__file__).resolve().parents[2]
     dist = root / "frontend" / "dist"
@@ -970,7 +1398,7 @@ def create_app(settings=None, transport=None):
                             headers={"Cache-Control": "no-store"})
 
     if (dist / "index.html").is_file():
-        app.mount("/assets", StaticFiles(directory=dist / "assets"), name="portal-assets")
+        app.mount("/assets", HashedStaticFiles(directory=dist / "assets"), name="portal-assets")
 
         @app.get("/", include_in_schema=False)
         def portal():

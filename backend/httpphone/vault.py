@@ -24,7 +24,7 @@ class Vault:
         return self.fernet is not None
 
     def seal(self, value: str) -> str:
-        if not self.fernet or not value or value.startswith(PREFIX):
+        if not self.fernet or not value:
             return value
         return PREFIX + self.fernet.encrypt(value.encode()).decode()
 
@@ -37,3 +37,10 @@ class Vault:
             return self.fernet.decrypt(value[len(PREFIX):].encode()).decode()
         except InvalidToken as error:
             raise RuntimeError("HTTPPHONE_DATA_KEY cannot decrypt stored data") from error
+
+    def open_or_empty(self, value: str) -> str:
+        """Like open, but returns '' when the key cannot decrypt (keeps activity/history readable)."""
+        try:
+            return self.open(value)
+        except RuntimeError:
+            return ""

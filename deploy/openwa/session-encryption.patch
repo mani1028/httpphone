@@ -1,0 +1,56 @@
+--- a/src/engine/adapters/baileys-auth-store.ts
++++ b/src/engine/adapters/baileys-auth-store.ts
+@@ -1,6 +1,6 @@
+ import { promises as fsp } from 'fs';
+ import * as path from 'path';
+-import { randomBytes } from 'crypto';
++import { createCipheriv, createDecipheriv, randomBytes } from 'crypto';
+ import type * as BaileysLib from '@whiskeysockets/baileys';
+ import type { AuthenticationCreds, AuthenticationState, SignalDataTypeMap } from '@whiskeysockets/baileys';
+ import { type createLogger } from '../../common/services/logger.service';
+@@ -63,17 +63,34 @@
+   // A backslash separates path parts on Windows, as a slash does everywhere.
+   const filePath = (file: string): string => path.join(folder, file.replace(/[/\\]/g, '__').replace(/:/g, '-'));
+ 
++  const secret = process.env.HTTPPHONE_SESSION_KEY ?? '';
++  if (!/^[0-9a-f]{64}$/i.test(secret)) throw new Error('A 256-bit HTTPPhone session key is required');
++  const key = Buffer.from(secret, 'hex');
++  function encrypt(file: string, json: string): string {
++    const iv = randomBytes(12);
++    const cipher = createCipheriv('aes-256-gcm', key, iv);
++    cipher.setAAD(Buffer.from(file));
++    const payload = Buffer.concat([cipher.update(json, 'utf8'), cipher.final()]);
++    return Buffer.concat([iv, cipher.getAuthTag(), payload]).toString('base64');
++  }
++  async function read(file: string): Promise<string> {
++    const data = Buffer.from(await fsp.readFile(file, 'utf8'), 'base64');
++    const cipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12));
++    cipher.setAAD(Buffer.from(file));
++    cipher.setAuthTag(data.subarray(12, 28));
++    return Buffer.concat([cipher.update(data.subarray(28)), cipher.final()]).toString('utf8');
++  }
+   const writeData = (data: unknown, file: string): Promise<void> => {
+     const target = filePath(file);
+     const json = JSON.stringify(data, BufferJSON.replacer);
+-    return serialized(target, () => writeFileAtomic(target, json));
++    return serialized(target, () => writeFileAtomic(target, encrypt(target, json)));
+   };
+ 
+   const readKey = (file: string): Promise<unknown> => {
+     const target = filePath(file);
+     return serialized(target, async () => {
+       try {
+-        return JSON.parse(await fsp.readFile(target, 'utf-8'), BufferJSON.reviver) as unknown;
++        return JSON.parse(await read(target), BufferJSON.reviver) as unknown;
+       } catch (err) {
+         // A missing or unreadable key reads as absent, as in Baileys: the Signal session renegotiates.
+         if (!isMissing(err)) logger.warn('Unreadable Baileys key file ignored', { file: target });
+@@ -99,7 +116,7 @@
+   const creds = await serialized(credsFile, async (): Promise<AuthenticationCreds> => {
+     let raw: string;
+     try {
+-      raw = await fsp.readFile(credsFile, 'utf-8');
++      raw = await read(credsFile);
+     } catch (err) {
+       if (isMissing(err)) return initAuthCreds();
+       throw err;

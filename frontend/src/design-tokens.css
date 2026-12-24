@@ -1,0 +1,648 @@
+/* HTTPPhone design tokens — Phase 2 (Space Build v5).
+   Tokens are the Space prototype values, light theme only
+   (no dark mode — the portal has never had one).
+   This file is imported AFTER style.css in main.tsx, so the
+   :root values below win over the older palette in style.css.
+   Font stays the local stack: the gateway CSP blocks Google
+   Fonts, so IBM Plex Sans from the Space cannot load here.
+   Component styles for the Space layout live at the bottom. */
+
+:root {
+  /* Surfaces */
+  --bg: #f2f5fb;
+  --surface: #ffffff;
+  --surface-soft: #edf2fa;
+  --surface-sunk: #e3ebf7;
+  /* WARNING: never name a token --sidebar here. style.css uses
+     --sidebar as the sidebar WIDTH (220px, then 212px, 200px under
+     980px) in .shell { grid-template-columns: var(--sidebar)
+     minmax(0, 1fr); }. Overriding it with a colour invalidates
+     that grid, the sidebar stretches full-width, and the main
+     content is pushed below the fold (bug fixed 2026-12-08). */
+  --sidebar-bg: #e7f2fb;
+
+  /* Phase 5: tokens style.css USES but never defined (var() fell back
+     to nothing): --radius-md in .onboard-app-card, --surface-muted
+     in .onboard-copy-block, --ink-muted in .onboard-stepper li.
+     These names do NOT collide with any style.css layout value
+     (checked against style.css :root: --sidebar is the only width
+     token there, and it is NOT redefined here). */
+  --radius-md: 10px;
+  --surface-muted: #eef2f9;
+  --ink-muted: var(--muted);
+
+  /* Text */
+  --ink: #17233c;
+  --muted: #5a6a86;
+  --faint: #8595b1;
+
+  /* Lines */
+  --line: #d5dfef;
+  --line-strong: #b9c9e2;
+
+  /* Brand — do not change without a product decision */
+  --accent: #2456d6;
+  --accent-strong: #1d47b4;
+  --accent-soft: #eaf0fd;
+  --accent-line: #c7d6f8;
+  --accent-ring: rgba(36, 86, 214, 0.35);
+
+  /* Status */
+  --success: #146c43;
+  --success-soft: #e2f3e9;
+  --danger: #b02a2a;
+  --danger-soft: #fbe9e7;
+  --warn: #8a5d00;
+  --warn-soft: #fdf1d7;
+
+  /* Status colours (job lifecycle) */
+  --status-queued: #5a6a86;
+  --status-active: #2456d6;
+  --status-done: #146c43;
+  --status-failed: #b02a2a;
+  --status-unknown: #8a5d00;
+
+  /* Shape */
+  --radius: 12px;
+  --radius-sm: 8px;
+  --radius-s: 8px;
+  --shadow: 0 10px 30px rgba(23, 35, 60, .10);
+
+  /* Spacing scale — use only these values */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  /* Type — local stacks only (see header note) */
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: var(--font);
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* StatusPill (Phase 1/2) — mirrors the existing .state pill in style.css.
+   StatusPill renders class status-pill status-{tone}; without these
+   rules it would render as unstyled text. Tones come from
+   components/StatusPill.tsx: queued, active, done, failed, unknown. */
+.status-pill {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--status-queued);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.15rem 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 650;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.status-pill::before {
+  content: "";
+  width: 0.38rem;
+  height: 0.38rem;
+  border-radius: 50%;
+  background: currentColor;
+  flex: 0 0 auto;
+}
+.status-queued { color: var(--status-queued); background: var(--surface-soft); border-color: var(--line); }
+.status-active { color: var(--status-active); background: var(--accent-soft); border-color: var(--accent-line); }
+.status-done { color: var(--status-done); background: var(--success-soft); border-color: var(--success); }
+.status-failed { color: var(--status-failed); background: var(--danger-soft); border-color: var(--danger); }
+.status-unknown { color: var(--status-unknown); background: var(--warn-soft); border-color: var(--warn); }
+
+/* ---------- Space layout helpers (Phase 2) ---------- */
+.space-banner {
+  background: var(--accent-soft);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-4);
+  font-size: 0.9rem;
+  margin-bottom: var(--space-4);
+}
+.space-banner strong { display: block; margin-bottom: 2px; }
+
+/* Stat cards (Overview) */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.stat-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-4); }
+.stat-card .stat-num { font-size: 1.65rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
+/* The "/ N" and "/min" suffix inside the big number (was inline
+   style={{ fontSize: '1rem' }} on three spans in main.tsx). */
+.stat-card .stat-num .muted { font-size: 1rem; }
+.stat-card .stat-label { color: var(--muted); font-size: 0.83rem; margin-top: 2px; }
+.stat-card .stat-sub { font-size: 0.8rem; margin-top: var(--space-2); color: var(--muted); }
+
+/* Setup checklist (Overview) */
+.checklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+/* Checklists directly under a panel heading sit one token below it
+   (was inline style={{ marginTop: 6 }} in SetupChecklist and
+   AndroidApp). The pair-install checklist keeps margin 0. */
+.panel > .checklist { margin-top: var(--space-2); }
+.checklist li { display: flex; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--line); align-items: flex-start; }
+/* Row CTA (Phones / Keys / Send a test) centres on the whole row,
+   not on the icon's top edge. */
+.checklist li > button { align-self: center; }
+.checklist li:last-child { border-bottom: 0; }
+.check-ico {
+  width: 26px; height: 26px; border-radius: 50%; flex: none; margin-top: 1px;
+  display: grid; place-items: center; font-size: 0.8rem; font-weight: 700;
+  border: 2px solid var(--line-strong); color: var(--faint); background: var(--surface);
+}
+.checklist li.done .check-ico { background: var(--success); border-color: var(--success); color: #fff; }
+.checklist li.current .check-ico { border-color: var(--accent); color: var(--accent); }
+.checklist li .step-body { flex: 1; min-width: 0; }
+.checklist li .step-title { font-weight: 600; }
+.checklist li.done .step-title { color: var(--muted); }
+.checklist li .step-body p { margin: 2px 0 0; }
+
+/* Channel tabs (Send page) */
+.channel-tabs { display: flex; gap: var(--space-1); border-bottom: 1px solid var(--line); margin-bottom: var(--space-4); flex-wrap: wrap; }
+.channel-tabs button {
+  border: 0; background: transparent; padding: var(--space-2) var(--space-4); font-weight: 600; color: var(--muted);
+  border-bottom: 2px solid transparent; margin-bottom: -1px; min-height: 2.5rem; cursor: pointer;
+}
+.channel-tabs button.active, .channel-tabs button[aria-selected="true"] { color: var(--accent-strong); border-bottom-color: var(--accent); }
+
+/* Consent one-liner (Send composer) */
+.consent-note {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap;
+  margin-top: var(--space-4); padding: var(--space-2) var(--space-3); border-radius: var(--radius-s); font-size: 0.88rem;
+  background: var(--warn-soft); border: 1px solid var(--warn); color: var(--ink);
+}
+.consent-note.recorded { background: var(--success-soft); border-color: var(--success); }
+
+/* ConfirmDialog (replaces window.confirm) — no styles existed for it */
+.dialog-backdrop {
+  position: fixed; inset: 0; z-index: 60;
+  background: rgba(10, 18, 36, .45);
+  display: grid; place-items: center; padding: 1rem;
+}
+.dialog {
+  width: min(440px, 94vw); max-height: 90dvh; overflow: auto;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: var(--space-5); box-shadow: var(--shadow);
+}
+.dialog h2 { font-size: 1.1rem; margin: 0 0 var(--space-2); }
+.dialog ul { margin: 0; padding-left: 18px; font-size: 0.9rem; color: var(--muted); }
+.dialog ul li { margin-bottom: var(--space-1); }
+.dialog .row { margin-top: var(--space-4); justify-content: flex-end; }
+
+/* Job drawer (Activity) — slides in from the right, Space-style */
+.drawer-backdrop { position: fixed; inset: 0; background: rgba(10, 18, 36, .45); z-index: 60; opacity: 0; pointer-events: none; transition: opacity .18s ease; }
+.drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+.job-drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; width: min(480px, 94vw); z-index: 61;
+  background: var(--surface); border-left: 1px solid var(--line);
+  transform: translateX(102%); visibility: hidden;
+  transition: transform .22s ease, visibility 0s linear .22s;
+  overflow-y: auto; padding: var(--space-5);
+}
+.job-drawer.open { transform: translateX(0); visibility: visible; transition: transform .22s ease; }
+.job-drawer h2 { font-size: 1.15rem; }
+/* Drawer body spacing (was inline styles in JobDrawer.tsx). */
+.job-drawer .drawer-body { margin-top: var(--space-4); }
+.job-drawer .drawer-status { margin-bottom: var(--space-3); }
+.job-drawer .callout { margin-top: var(--space-4); }
+.job-drawer h3 { margin: var(--space-5) 0 var(--space-2); }
+.job-drawer p + h3 { margin-top: var(--space-2); }
+.job-drawer p.small { margin-top: var(--space-2); }
+.job-drawer .drawer-resend { margin-top: var(--space-4); }
+.kv { display: grid; grid-template-columns: 130px 1fr; gap: var(--space-2) var(--space-4); font-size: 0.9rem; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.timeline { list-style: none; margin: 0; padding: 0; }
+.timeline li { display: flex; gap: var(--space-3); padding: 0 0 var(--space-4); position: relative; }
+.timeline li::before { content: ""; position: absolute; left: 5px; top: 16px; bottom: 0; width: 2px; background: var(--line); }
+.timeline li:last-child::before { display: none; }
+.timeline .t-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--surface); border: 3px solid var(--line-strong); flex: none; margin-top: 3px; z-index: 1; }
+.timeline li.hit .t-dot { border-color: var(--accent); background: var(--accent); }
+.timeline li.bad .t-dot { border-color: var(--danger); background: var(--danger); }
+.timeline li.warn .t-dot { border-color: var(--warn); background: var(--warn); }
+.timeline .t-time { color: var(--faint); font-size: 0.78rem; font-family: var(--font-mono); }
+.callout { border-radius: var(--radius); padding: var(--space-3) var(--space-4); font-size: 0.9rem; }
+.callout-warn { background: var(--warn-soft); border: 1px solid var(--warn); }
+.callout-info { background: var(--accent-soft); border: 1px solid var(--line-strong); }
+.callout-danger { background: var(--danger-soft); border: 1px solid var(--danger); }
+.callout strong { display: block; margin-bottom: 2px; }
+
+/* Job rows (Activity list) */
+.job-list { display: flex; flex-direction: column; }
+.job-row {
+  display: grid; grid-template-columns: auto 1fr auto; gap: var(--space-2) var(--space-4); align-items: center;
+  padding: var(--space-3) var(--space-1); border-bottom: 1px solid var(--line); cursor: pointer; border-radius: 6px;
+  background: none; border-top: 0; border-left: 0; border-right: 0; width: 100%; text-align: left; font: inherit; color: inherit;
+}
+.job-row:hover { background: var(--surface-soft); }
+.job-row .job-main { min-width: 0; }
+.job-row .job-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-row .job-meta { color: var(--muted); font-size: 0.8rem; }
+.chan-ico {
+  width: 38px; height: 38px; border-radius: 10px; flex: none;
+  background: var(--accent-soft); color: var(--accent-strong);
+  display: grid; place-items: center;
+}
+.activity-filters { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: end; margin-bottom: var(--space-2); }
+/* Label and field were double-gapped: label is a grid (gap 0.4rem
+   from style.css) AND the field had margin-top 4px (~10px total).
+   One 4px gap now, same as .filter-bar labels. */
+.activity-filters label { font-size: 0.8rem; font-weight: 600; color: var(--muted); gap: var(--space-1); }
+.activity-filters select, .activity-filters input { margin-top: 0; width: auto; min-width: 130px; }
+
+/* Phone cards (Phones roster) — Space additions on top of .phone-card */
+.phone-share { font-size: 0.85rem; margin: var(--space-3) 0 var(--space-1); }
+.meter { height: 7px; border-radius: 4px; background: var(--surface-sunk); overflow: hidden; }
+.meter > span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+.phone-card-note { font-size: 0.85rem; color: var(--muted); margin-top: var(--space-2); }
+.pair-code {
+  font-family: var(--font-mono); font-size: 2rem; font-weight: 600; letter-spacing: .18em;
+  text-align: center; background: var(--surface-sunk); border: 1px dashed var(--line-strong);
+  border-radius: var(--radius); padding: var(--space-4) var(--space-2);
+}
+
+/* Nav groups (Space: Workspace / Build / Companion app / Project) */
+.rail .nav-group { font-size: 0.7rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--faint); padding: var(--space-4) var(--space-2) var(--space-1); }
+.rail .nav-group:first-child { padding-top: 0; }
+
+/* Responsive — Space breakpoints, adapted to the existing shell.
+   Tables keep their existing .scroll horizontal scroll (style.css);
+   only the new Space components collapse here. */
+@media (max-width: 720px) {
+  .stat-grid { grid-template-columns: 1fr; }
+  .job-row { grid-template-columns: auto 1fr; }
+  .job-row .job-status { grid-column: 2; }
+  .kv { grid-template-columns: 108px 1fr; }
+  .pair-code { font-size: 1.55rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .job-drawer, .drawer-backdrop { transition: none; }
+}
+
+/* ---------- Multi-device (Phase 4) ----------
+   Breakpoints: 1440 desktop, 1024 laptop/tablet-landscape,
+   768 tablet (style.css already hides the rail and shows bottom
+   tabs here), 390 phone, 320 small phone.
+   No new --* tokens: every value below reuses tokens already
+   defined above or in style.css. In particular, --sidebar is
+   NEVER redefined here — style.css uses it as the sidebar WIDTH.
+   Tables keep their existing .scroll horizontal scroll (style.css);
+   only the new Space components collapse here. */
+
+/* Stacked page sections (Android app / How it works pages).
+   .stack was used by those pages but had no rule, so panels
+   after a grid touched the grid above them. */
+.stack { display: grid; gap: var(--space-4); align-content: start; }
+.stack > .panel + .panel { margin-top: 0; }
+.stack > .grid { margin: 0; }
+
+/* Info grids — these replace the fixed 2- and 3-column inline
+   styles the two new pages used, which never collapsed on a
+   phone (3 columns at 390px squeezed every card). */
+.grid-2 { display: grid; gap: var(--space-4); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid-3 { display: grid; gap: var(--space-4); grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* Long ids / codes must wrap inside the drawer and dialogs,
+   never push the page wider than the screen. */
+.job-drawer .mono, .dialog code, .job-drawer code { overflow-wrap: anywhere; }
+
+/* Tablet landscape / small laptop: 3-col grids go to 2 cols,
+   filters stay usable, drawer stays a side panel. */
+@media (max-width: 1024px) {
+  .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .activity-filters select, .activity-filters input { min-width: 110px; }
+  .kv { grid-template-columns: 120px 1fr; }
+}
+
+/* Phone: grids go to 1 column, drawer becomes a full-width
+   sheet, compose dialog fills the screen, filters go full width. */
+@media (max-width: 720px) {
+  .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  .job-drawer { width: 100vw; border-left: 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom, 0px)); }
+  .dialog { width: min(440px, 94vw); padding: 16px; }
+  .activity-filters select, .activity-filters input { width: 100%; min-width: 0; }
+  .activity-filters label { min-width: 0; flex: 1 1 100%; }
+  .stat-card { padding: 14px; }
+  .stat-card .stat-num { font-size: 1.45rem; }
+  .pair-code { font-size: 1.35rem; letter-spacing: .14em; }
+  .consent-note { flex-direction: column; align-items: flex-start; }
+}
+
+/* Small phone (320px): tightest spacing, smallest code text,
+   nothing may overflow the viewport. */
+@media (max-width: 360px) {
+  .pair-code { font-size: 1.2rem; letter-spacing: .1em; padding: 10px 4px; }
+  .kv { grid-template-columns: 96px 1fr; gap: var(--space-1) var(--space-2); }
+  .job-row { padding: 11px 2px; }
+  .channel-tabs button { padding: 8px 10px; }
+  .dialog { padding: 14px; }
+  .stat-card .stat-num { font-size: 1.3rem; }
+}
+
+/* ---------- Spacing + alignment (Phase 5) ----------
+   All rules live here, AFTER style.css, so they win at equal
+   specificity without touching style.css. No new --* token here
+   collides with a style.css layout value: --sidebar (the sidebar
+   WIDTH, 212px desktop / 200px <=980px) is NOT redefined anywhere
+   in this file, so .shell stays 212px + main at desktop, 200px
+   <=980px, rail hidden + bottom tabs <=768px. */
+
+/* Missing utility classes the markup already uses (Phase 5 audit:
+   classes used but with no rule anywhere). .small was rendering at
+   .muted's 0.88rem; .mono had no monospace font, only an
+   overflow-wrap rule scoped to the drawer. .field / .primary are
+   used by pages/Send.tsx (unused today, wired in later). */
+.small { font-size: 0.82rem; line-height: 1.4; }
+.mono { font-family: var(--font-mono); font-size: 0.84em; overflow-wrap: anywhere; }
+.field { display: grid; gap: var(--space-2); }
+.primary { background: var(--accent); color: #fff; }
+
+/* Row headers: an h2 inside a flex .row kept style.css's
+   margin-bottom (0.65rem), so the heading sat ~5px high next to its
+   button / pill (All jobs, Set up your gateway, Job detail,
+   Your phones). The row's alignment owns the vertical position. */
+.row > h2 { margin-block: 0; }
+
+/* History bar (SMS Outgoing/Inbox tabs + Phone filter): the filter
+   label's grid gap was 0.4rem while .filter-bar labels use 0.28rem. */
+.channel-history-bar label { gap: var(--space-1); }
+
+/* Phone cards (Phones roster): the status pill was vertically
+   centred on the whole 3-line body (name / channels / last seen),
+   floating mid-card. Top-align so the pill sits on the name's line
+   with the icon and the channel tags. Overrides style.css
+   .phone-card align-items:center; no style.css media query touches
+   .phone-card alignment, so this holds at every width. */
+.phone-card { align-items: start; }
+
+/* Keys filters: with a phone bound AND a filter set, the Clear
+   button wraps to row 2 and stretched the full Search column.
+   Hug the left edge instead (still width:100% <=768px, per
+   style.css). */
+.keys-filters > button { justify-self: start; }
+
+/* Activity console table -> cards at <=700px (ChannelPage).
+   Same pattern as the phone-activity table (.device-logs-table in
+   style.css @700px): thead hidden, each row a block, each cell a
+   2-column grid with its column name from data-label (added to the
+   five <td>s in main.tsx). Label column is 5rem, not 4.3rem, because
+   the longest label here is "Recipient" (9 chars).
+   This also beats the <=620px display:none on the Message and
+   Phone columns (higher specificity), so no column is lost in card
+   form, and the mobile-only source line under the recipient is
+   hidden (the Route row already shows it). At 701-768px the table
+   keeps its existing horizontal scroll inside the card. */
+@media (max-width: 700px) {
+  .activity-console .data-grid { display: block; min-width: 0; }
+  .activity-console .data-grid thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .activity-console .data-grid tbody,
+  .activity-console .data-grid tr { display: block; }
+  .activity-console .data-grid tr { padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); }
+  .activity-console .data-grid tr:last-child { border-bottom: 0; }
+  .activity-console .data-grid td {
+    display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: var(--space-2);
+    white-space: normal; padding: var(--space-1) 0; border: 0; overflow-wrap: anywhere;
+  }
+  .activity-console .data-grid td::before {
+    content: attr(data-label) / ""; font-size: 0.78rem; font-weight: 650; color: var(--muted);
+  }
+  .activity-console .data-grid td.activity-message-column { max-width: none; }
+  .activity-console .data-grid .activity-source-mobile { display: none; }
+}
+
+/* Phone detail cards (Phones page, Phase 5 addition): the two cards
+   were align-items:start, so "Sending channels" (tall: 3 checkboxes
+   + note + Save) and "Send from …" (short: 3 buttons) had different
+   heights with dead white space under the short one. They are now
+   equal height (stretch), and the Send card is a flex column whose
+   button row fills the leftover height, so the buttons sit centred
+   in the card and wrap to two lines instead of floating at the top
+   of a half-empty card. At <=820px style.css already stacks the
+   grid to one column. Grid gap 0.85rem -> one token (12px). */
+.phone-detail-grid { align-items: stretch; gap: var(--space-3); }
+.phone-send-panel { display: flex; flex-direction: column; }
+.phone-send-panel .phone-detail-send { flex: 1; margin-top: 0; }
+/* Multi-phone selected actions (Hide/Show settings + Reconnect):
+   the row had no gap, so two buttons would touch. */
+.phone-selected-actions { gap: var(--space-2); }
+
+/* ---------- Modern Home Overview Hero & Metrics ---------- */
+.workspace-meta-card {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  border-radius: 12px;
+  transition: border-color .15s ease, background .15s ease;
+}
+.workspace-meta-card:hover { border-color: var(--line-strong); background: var(--surface-soft); }
+.workspace-sub { font-size: 0.76rem; color: var(--muted); }
+.workspace-chevron { margin-left: auto; color: var(--muted); flex: 0 0 auto; }
+
+.portal-health[data-tone="idle"] {
+  color: #125f3b;
+  background: #f0faf5;
+  border-color: #d2e8dc;
+}
+.portal-health[data-tone="idle"] > span { background: #199b5e; }
+
+.home-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(260px, 0.85fr);
+  align-items: center;
+  gap: 1.5rem;
+  overflow: hidden;
+  padding: clamp(1.5rem, 3.2vw, 2.35rem) clamp(1.4rem, 3vw, 2.4rem);
+  margin-bottom: 1.35rem;
+  border-radius: 18px;
+  border: 1px solid #dce6f9;
+  background: linear-gradient(120deg, #ffffff 32%, #f1f6ff 68%, #e2edff 100%);
+  box-shadow: 0 8px 26px rgba(23, 52, 118, 0.05);
+}
+.home-hero-copy { position: relative; z-index: 2; }
+.home-hero-copy h2 {
+  margin: 0;
+  font-size: clamp(1.5rem, 2.5vw, 2.02rem);
+  font-weight: 750;
+  line-height: 1.24;
+  letter-spacing: -0.025em;
+  color: #141d31;
+}
+.home-hero-accent { color: #0b64f4; }
+.home-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.45rem;
+}
+.home-cta-primary, .home-cta-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0.6rem 1.2rem;
+  border-radius: 10px;
+  font-weight: 650;
+  font-size: 0.94rem;
+}
+.home-cta-primary {
+  background: #0b64f4;
+  color: #ffffff;
+  border: 1px solid #0b64f4;
+  box-shadow: 0 6px 16px rgba(11, 100, 244, 0.24);
+}
+.home-cta-primary:hover { background: #0956d4; border-color: #0956d4; }
+.home-cta-secondary {
+  background: #ffffff;
+  color: #1b2740;
+  border: 1px solid #d5e0f2;
+  box-shadow: 0 2px 6px rgba(15, 30, 60, 0.04);
+}
+.home-cta-secondary:hover { background: #f8faff; border-color: #b7c8e6; }
+
+.home-hero-art {
+  position: relative;
+  height: 215px;
+  display: grid;
+  place-items: center;
+  user-select: none;
+}
+.hero-waves {
+  position: absolute;
+  inset: -1.5rem -2.4rem -2.4rem -1rem;
+  width: calc(100% + 3.4rem);
+  height: calc(100% + 3.9rem);
+  pointer-events: none;
+}
+.hero-phone {
+  position: relative;
+  z-index: 1;
+  width: 122px;
+  height: 184px;
+  border-radius: 22px;
+  padding: 5px;
+  background: linear-gradient(155deg, #25334d, #485b7c);
+  box-shadow: -14px 18px 34px rgba(23, 52, 118, 0.16), 0 2px 6px rgba(23, 52, 118, 0.08);
+  transform: perspective(700px) rotateY(-12deg) rotateZ(4deg) translateY(10px);
+}
+.hero-phone-screen {
+  width: 100%;
+  height: 100%;
+  border-radius: 17px;
+  background: linear-gradient(180deg, #ffffff 0%, #f5f9ff 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+}
+.hero-phone-mark {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #1b72f7, #0b57d0);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 12px rgba(11, 100, 244, 0.28);
+}
+.hero-phone-screen strong {
+  font-size: 0.85rem;
+  font-weight: 750;
+  color: #0b57d0;
+  letter-spacing: -0.01em;
+}
+.hero-badge {
+  position: absolute;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.42rem 0.78rem;
+  border-radius: 11px;
+  background: #ffffff;
+  border: 1px solid #e6eefc;
+  box-shadow: 0 8px 20px rgba(23, 52, 118, 0.1);
+  font-size: 0.82rem;
+  font-weight: 650;
+  color: #17233c;
+}
+.hero-badge-ico {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: #ffffff;
+}
+.hero-badge-ico.is-sms { background: #1d6ef5; }
+.hero-badge-ico.is-voice { background: #6c4fe0; }
+.hero-badge-ico.is-wa { background: #22c55e; }
+.hero-badge-sms { top: 24px; left: 8%; }
+.hero-badge-voice { bottom: 26px; left: 6%; }
+.hero-badge-whatsapp { top: 48%; right: 2%; transform: translateY(-50%); }
+
+.home-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+}
+.home-stat-card {
+  background: var(--surface);
+  border: 1px solid #e3ebf7;
+  border-radius: 16px;
+  padding: 1.15rem 1.25rem;
+  box-shadow: 0 4px 14px rgba(20, 40, 80, 0.03);
+}
+.home-stat-ico {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 0.9rem;
+}
+.home-stat-ico.is-blue { background: #eaf2ff; color: #1d6ef5; }
+.home-stat-ico.is-green { background: #e6f8ef; color: #10a362; }
+.home-stat-ico.is-purple { background: #f2edff; color: #7c4dff; }
+.home-stat-ico.is-amber { background: #fff5e3; color: #df8a12; }
+.home-stat-num {
+  font-size: 1.65rem;
+  font-weight: 750;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: #141d31;
+}
+.home-stat-muted {
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: #6b7b95;
+}
+.home-stat-label {
+  margin-top: 0.32rem;
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+@media (max-width: 960px) {
+  .home-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .home-hero { grid-template-columns: 1fr; }
+  .home-hero-art { display: none; }
+}
+@media (max-width: 480px) {
+  .home-stats { grid-template-columns: 1fr; }
+}

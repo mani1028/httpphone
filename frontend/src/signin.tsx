@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { apiFor, date } from './api'
 import type { AccountInfo, Api, AuthState, Status } from './api'
+import { ConfirmDialog } from './components/ConfirmDialog'
 import { Brand, Icon, icons, Notice } from './ui'
 
 export type SignedIn =
@@ -102,7 +103,7 @@ export function SignIn({ state, notice, enter }: { state: AuthState; notice: str
     {mode === 'setup' ? <>
       <h1>Create your admin account</h1>
       <p className="muted">This server has no account yet. You will use this username and password (or a passkey) instead of pasting a key.</p>
-    </> : <h1>SMS and voice API for your SIM</h1>}
+    </> : <h1>Sign in to HTTPPhone</h1>}
     {notice && <Notice>{notice}</Notice>}
 
     {mode === 'setup' && <form onSubmit={submitSetup}>
@@ -169,6 +170,7 @@ export function AccountPanel({ api, identity, onSignedOut }: {
   const [info, setInfo] = useState<AccountInfo>()
   const [result, setResult] = useState({ text: '', error: false })
   const [busy, setBusy] = useState(false)
+  const [confirmPasskey, setConfirmPasskey] = useState<{ id: string; name: string } | null>(null)
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [again, setAgain] = useState('')
@@ -216,8 +218,13 @@ export function AccountPanel({ api, identity, onSignedOut }: {
     return 'Passkey added. Next time choose “Sign in with a passkey”.'
   })
   const removePasskey = (id: string, name: string) => {
-    if (!window.confirm(`Remove the passkey “${name}”? You can still sign in with your password.`)) return
-    void run(async () => { await api(`/v1/auth/passkeys/${id}`, 'DELETE'); await load(); return 'Passkey removed.' })
+    setConfirmPasskey({ id, name })
+  }
+  const confirmRemovePasskey = () => {
+    if (!confirmPasskey) return
+    const target = confirmPasskey
+    setConfirmPasskey(null)
+    void run(async () => { await api(`/v1/auth/passkeys/${target.id}`, 'DELETE'); await load(); return 'Passkey removed.' })
   }
   const signOutOthers = () => void run(async () => {
     const done = await api<{ revoked: number }>('/v1/auth/sessions/revoke-others', 'POST', {})
@@ -305,6 +312,16 @@ export function AccountPanel({ api, identity, onSignedOut }: {
     </div>
     <button type="button" className="text-button" onClick={() => onSignedOut('')}>
       <Icon as={icons.logout} size={16} />Sign out of this browser</button>
+    <ConfirmDialog
+      open={confirmPasskey !== null}
+      title={`Remove the passkey “${confirmPasskey?.name ?? ''}”?`}
+      consequences={['You can still sign in with your password or another passkey.']}
+      confirmLabel="Remove passkey"
+      cancelLabel="Keep passkey"
+      busy={busy}
+      onConfirm={confirmRemovePasskey}
+      onCancel={() => setConfirmPasskey(null)}
+    />
   </section>
 }
 

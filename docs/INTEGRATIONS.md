@@ -1,6 +1,8 @@
 # Live integration guide
 
-For real SIM calls with an AI agent, see the [optional Bluetooth pilot](BLUETOOTH-VOICE.md). It uses the same workspace dispatch key and signed webhooks.
+The normal product path is the single HTTPPhone Android app for SMS, SIM call control, and the portal session. The app does not require Bluetooth or a second companion app.
+
+The call-audio-to-agent path remains device-dependent: Android must grant HTTPPhone an approved in-call audio route. The app reports a clear unsupported state when the handset does not expose that route; it must not silently claim that portal audio is connected.
 
 See the [developer integration roadmap](DEVELOPER-INTEGRATION-PLAN.md) for the simulator-first setup, current route support, and planned provider adapters.
 

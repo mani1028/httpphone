@@ -4,6 +4,8 @@ import sqlite3
 import time
 import unittest
 
+from cryptography.fernet import Fernet
+
 import test_gateway as suite
 
 NUMBER = "+919876543210"
@@ -61,19 +63,30 @@ class MessageTextTests(Base):
             self.assertEqual(client.get(f"/v1/activity/sms/{job['id']}", headers=suite.A).json()["text"], text)
 
     def test_live_history_filters_before_counting_and_paginating(self):
-        with self.client() as client:
+        with self.client(sms_url="http://android.test", sms_user="u", sms_pass="p") as client:
             self.consent(client)
             self.pair(client)
             live = self.send(client, "live-filter").raise_for_status().json()
-            client.post("/v1/messages", headers={**suite.A, "Idempotency-Key": "sim-filter"}, json={
-                "recipient": NUMBER, "text": "Test only", "provider": "simulator",
+            client.post("/v1/messages", headers={**suite.A, "Idempotency-Key": "android-filter"}, json={
+                "recipient": NUMBER, "text": "Android route", "provider": "android",
             }).raise_for_status()
-            response = client.get("/v1/activity/sms", headers=suite.A, params={"provider": "live", "limit": 1})
+            response = client.get("/v1/activity/sms", headers=suite.A, params={"provider": "handset", "limit": 1})
             self.assertEqual(response.raise_for_status().headers["X-Total-Count"], "1")
             self.assertEqual([item["id"] for item in response.json()], [live["id"]])
             response = client.get("/v1/activity/sms", headers=suite.A,
-                                  params={"provider": "live", "limit": 1, "offset": 1})
+                                  params={"provider": "handset", "limit": 1, "offset": 1})
             self.assertEqual(response.raise_for_status().json(), [])
+
+    def test_unified_activity_does_not_500_when_message_body_cannot_be_decrypted(self):
+        key = Fernet.generate_key().decode()
+        with self.client(data_key=key) as client:
+            self.consent(client)
+            self.pair(client)
+            self.send(client, "enc-body", "classified").raise_for_status()
+        with self.client(data_key=Fernet.generate_key().decode()) as client:
+            response = client.get("/api/v1/activity", headers=suite.A)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["items"][0]["text"], "")
 
     def test_text_is_workspace_scoped_and_hidden_from_other_tenants(self):
         with self.client() as client:
@@ -243,8 +256,8 @@ class PhoneActivityTests(Base):
     def test_phone_does_not_see_jobs_that_use_other_routes(self):
         with self.client() as client:
             phone = self.pair(client)
-            client.post("/v1/messages", headers={**suite.A, "Idempotency-Key": "sim"},
-                        json={"recipient": NUMBER, "text": "via simulator"})
+            client.post("/v1/calls", headers={**suite.A, "Idempotency-Key": "web-only"},
+                        json={"recipient": NUMBER, "provider": "web"}).raise_for_status()
             self.assertEqual(self.ask(client, phone).json()["total"], 0)
 
 

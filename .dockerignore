@@ -13,3 +13,5 @@
 !backend/requirements.txt
 !backend/httpphone/
 !backend/httpphone/*.py
+frontend/public/downloads/*.apk
+!frontend/public/downloads/HTTPPhone.apk

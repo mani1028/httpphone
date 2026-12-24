@@ -1,0 +1,9 @@
+# If the provider only forwards high ports, map these on the VPS firewall to the host.
+# Public URL: https://call.aibzr.com:9443  (Let's Encrypt still needs 9080→80 reachable for HTTP-01).
+services:
+  caddy:
+    ports: !reset []
+    ports:
+      - "9080:80"
+      - "9443:443"
+      - "9443:443/udp"

@@ -26,8 +26,8 @@ regressions or improvements for paths other than Bluetooth status polling.
 
 Gateway process idle: **51.91 → 52.39 MiB RSS** and **0.84% → 0.74% of
 one CPU core** during a short local sample. Treat the small differences
-as noise. The test excludes the browser, phone, PostgreSQL, Asterisk, and
-AI runtime. The local Asterisk-to-runtime codec represents about **32 kB/s**
+as noise. The test excludes the browser, phone, PostgreSQL, HTTPPhone Voice Engine, and
+AI runtime. The local HTTPPhone Voice Engine-to-runtime codec represents about **32 kB/s**
 of raw full-duplex PCM at 8 kHz × 16 bits, before framing. This is a wire
 format calculation, not a measured cellular, Bluetooth, or Internet rate.
 
@@ -56,7 +56,7 @@ PYTHONPATH=backend .venv/bin/python benchmarks/call_connection.py
 The published AI4Calling agent sets the connected conversation limit.
 An agent without a saved limit gets 10 minutes. A saved shorter value
 is not overwritten. The speech runtime uses this budget after the audio
-connection; Asterisk has a separate ten-second shutdown grace. API request
+connection; HTTPPhone Voice Engine has a separate ten-second shutdown grace. API request
 TTL and network ringing time are not conversation time.
 
 ## Physical call release checklist
@@ -84,7 +84,7 @@ matrix passes. See [configuration](BLUETOOTH-VOICE.md).
    A total link loss may make it impossible to send a hangup to Android.
 5. Measure Android PSS/CPU/pulls on both builds with matched foreground,
    screen-off idle and live-call windows. Collect at least 10 samples per
-   state, plus Asterisk/AI runtime RSS, CPU, network and handset battery.
+   state, plus HTTPPhone Voice Engine/AI runtime RSS, CPU, network and handset battery.
    Do not compare emulator RAM with physical-phone RAM as a regression.
 
 
@@ -147,6 +147,6 @@ notification, not carrier ringing or answer. Reproduce with
 `PYTHONPATH=backend .venv/bin/python benchmarks/worker_idle.py`.
 
 HTTPPhone now behaves more like a hosted Voice API for enqueue and status
-callbacks, but a real Plivo comparison still needs matched carrier tests:
+callbacks, but a real cloud-provider comparison still needs matched carrier tests:
 use the same consenting destination, record first ring and
 answer-to-first-speech, and keep cold and warm runs separate.

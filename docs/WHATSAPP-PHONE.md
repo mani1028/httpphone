@@ -19,8 +19,9 @@ Only one WhatsApp job runs at a time. SMS and calls keep working while a WhatsAp
 1. Pair the phone as usual (Phone gateway in the portal).
 2. Open WhatsApp on the phone and sign in to the account you want to test with.
 3. In Android settings, open **Accessibility** and turn on **HTTPPhone WhatsApp automation**. Android will warn that the service can read screen content. That is required for the automation.
-4. Start the HTTPPhone gateway. Keep the phone online and its screen awake and unlocked until the send finishes. Unlock the phone normally for the test.
-5. Open the regular WhatsApp app, verify the active account, and clear any fingerprint, PIN, or Android App Lock prompt. For the first test, leave WhatsApp open and check the chat after sending.
+4. Start the HTTPPhone gateway. Exclude HTTPPhone from battery optimization and allow unrestricted background data if Android offers it.
+5. HTTPPhone turns the screen on when a WhatsApp job is waiting, but **cannot unlock your PIN or fingerprint**. Use a short screen lock timeout, or keep the phone unlocked while testing.
+6. Sign in to WhatsApp, verify the active account, and clear any WhatsApp App Lock prompt. For the first test, check the chat on the phone after sending.
 
 ## Sending
 
@@ -62,8 +63,9 @@ OTP messages skip the service consent check, because they are one-time login cod
 
 ## Limitations and risks
 
+- **Not full SMS parity on Android.** SMS uses the carrier API in the background. WhatsApp requires the display on, the lock screen cleared, and Accessibility automation because Meta does not offer a personal-account send API. The portal can queue jobs anytime; the phone claims them only when automation is ready and the screen is unlocked.
 - Testing only. Not for production traffic, marketing, or customer messages.
-- Depends on WhatsApp's screen layout (resource ids `com.whatsapp:id/send` and the "Send" description). A WhatsApp update can break it. The failure reasons above show when that happens.
+- Depends on WhatsApp's screen layout (send button, compose field, and outgoing bubbles). After Send, newer WhatsApp builds sometimes remove the compose field instead of leaving it empty; the phone treats that as confirmation when the prefilled text is gone or the bubble appears. A WhatsApp update can still break it — the failure reasons above show when that happens.
 - Not verified on a real phone with real WhatsApp in this repository's automated tests. The automated tests cover the gateway side (routing, consent, reporting, OTP) only.
 - Account restriction or ban risk on the WhatsApp account you use.
 - No delivery or read status. No inbound messages.

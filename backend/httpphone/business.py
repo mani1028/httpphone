@@ -23,6 +23,7 @@ def initialize(db):
         "campaign_id": "TEXT NOT NULL DEFAULT ''",
         "not_before": "REAL NOT NULL DEFAULT 0",
         "connection_retries": "INTEGER NOT NULL DEFAULT 0",
+        "relay_fallback": "INTEGER NOT NULL DEFAULT 0",
     }.items():
         if column not in columns:
             db.execute(f"ALTER TABLE jobs ADD COLUMN {column} {definition}")
@@ -50,8 +51,6 @@ def initialize(db):
 
 
 def otp_code(settings, job_id, provider):
-    if provider == "simulator":
-        return "123456"
     # Only this per-challenge derivation is used for both send and verify. No code is stored.
     tag = hmac.digest(settings.otp_secret.encode(), f"httpphone:otp:{job_id}".encode(), "sha256")
     return f"{int.from_bytes(tag[:8], 'big') % 1_000_000:06d}"
@@ -128,8 +127,6 @@ def otp_verify(store, workspace, challenge, code):
         if ok:
             db.execute("UPDATE otp_challenges SET state='verified' WHERE id=?", (challenge,))
             recipient = db.execute("SELECT recipient FROM otp_challenges WHERE id=?", (challenge,)).fetchone()[0]
-            if info["provider"] == "simulator":
-                return {"verified": False, "simulation_passed": True}
             return {"verified": True, "recipient": recipient, "purpose": info["purpose"], "mode": "live"}
         db.execute("""UPDATE otp_challenges SET attempts=attempts+1,
                    state=CASE WHEN attempts+1>=? THEN 'locked' ELSE state END WHERE id=?""",

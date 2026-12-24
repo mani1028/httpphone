@@ -8,6 +8,7 @@ from uuid import UUID
 
 import httpx
 
+from . import whatsapp
 from .backup import backup_if_due
 from .handset import sweep
 from .webcall import join_url
@@ -31,6 +32,7 @@ class Providers:
         self.bluetooth_wake = asyncio.Event()
         self.webhook_wake = asyncio.Event()
         self.web_calls = None  # set by the application: the registry of live browser calls
+        self.sim_sip = None
 
     @property
     def client(self):
@@ -45,6 +47,10 @@ class Providers:
             await self._client.aclose()
 
     def available(self, workspace, provider):
+        if provider in {"meta", "openwa"}:
+            return whatsapp.enabled(self.settings, workspace, provider)
+        if provider == "sim_sip":
+            return self.sim_sip is not None and workspace == self.settings.live_workspace
         if provider == "bluetooth":
             return bool(workspace == self.settings.live_workspace
                         and self.settings.bluetooth_ai_port and len(self.settings.bluetooth_ai_secret) >= 32)
@@ -52,7 +58,7 @@ class Providers:
             return self.settings.web_calls
         if provider == "handset":
             return True
-        return provider == "simulator" or (
+        return (
             provider == "android" and self.settings.android and self.settings.cloud_routes_for(workspace)
         )
 
@@ -63,13 +69,8 @@ class Providers:
         try:
             if not self.available(job["workspace"], job["provider"]):
                 await self.change(job, "failed", "Provider configuration is unavailable")
-            elif job["provider"] == "simulator":
-                steps = (
-                    ("sent", "delivered") if job["channel"] in ("sms", "whatsapp")
-                    else ("ringing", "answered", "completed")
-                )
-                for step in steps:
-                    await self.change(job, step, "Simulator event")
+            elif job["provider"] in {"meta", "openwa"}:
+                await whatsapp.send(self, job)
             elif job["provider"] == "android":
                 await self.send_android(job)
             elif job["provider"] == "bluetooth":
@@ -79,6 +80,8 @@ class Providers:
                     self.bluetooth_wake.set()
             elif job["provider"] == "web":
                 await self.open_web_call(job)
+            elif job["provider"] == "sim_sip":
+                await self.sim_sip.submit(job)
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
             await self.change(job, "unknown", "Provider outcome unavailable; dispatch will not be repeated")
 

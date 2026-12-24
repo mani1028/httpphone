@@ -1,0 +1,10 @@
+# Docker Desktop on macOS cannot use host networking for LAN SIP/RTP; publish ports instead.
+services:
+  voice:
+    network_mode: bridge
+    ports:
+      - "5060:5060/udp"
+      - "127.0.0.1:8088:8088/tcp"
+      - "10000-10199:10000-10199/udp"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

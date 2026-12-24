@@ -40,7 +40,7 @@ MAX_LIMIT_PER_MINUTE = 120
 KEEP = object()
 
 ACTIVE = {"queued", "dispatching", "provider_accepted", "sent", "ringing", "answered", "unknown"}
-FINAL = {"delivered", "failed", "completed", "cancelled", "expired"}
+FINAL = {"received", "read", "delivered", "failed", "completed", "cancelled", "expired"}
 TRANSITIONS = {
     "queued": {"dispatching", "cancelled", "expired", "failed"},
     "dispatching": ACTIVE - {"queued", "dispatching"} | FINAL,
@@ -52,6 +52,10 @@ TRANSITIONS = {
 }
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS whatsapp_receipts (
+    workspace TEXT, provider TEXT, ref TEXT, status TEXT, created REAL,
+    PRIMARY KEY(workspace,provider,ref,status)
+);
 CREATE TABLE IF NOT EXISTS server_secrets (
     name TEXT PRIMARY KEY, value TEXT NOT NULL
 );
@@ -183,6 +187,12 @@ class Store:
     def readable(self, row):
         """A job row as a dict with its message text decrypted."""
         job = dict(row)
+        if job["provider"] in {"meta", "openwa"} and job["media_url"]:
+            content = json.loads(self.vault.open(job["media_url"]))
+            if "template" in content:
+                job["template"] = content["template"]
+            else:
+                job["media"] = content
         job["body"] = self.vault.open(job["body"])
         return job
 
@@ -193,6 +203,9 @@ class Store:
         try:
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("PRAGMA synchronous=FULL")  # a committed write survives a crash or power loss
+            db.execute("PRAGMA temp_store=MEMORY")  # sorts and temp tables stay in RAM instead of temp files
+            db.execute("PRAGMA cache_size=-4000")  # up to 4 MiB page cache per short-lived connection
+            db.execute("PRAGMA mmap_size=67108864")  # read pages through the OS page cache (up to 64 MiB)
             if write:
                 db.execute("BEGIN IMMEDIATE")
             yield db
@@ -426,7 +439,7 @@ class Store:
         """(requests counted in the last minute, creation time of the oldest one)."""
         now = time.time() if now is None else now
         return db.execute(
-            "SELECT count(*),min(created) FROM jobs WHERE workspace=? AND created>? AND kind!='promotion'",
+            "SELECT count(*),min(created) FROM jobs WHERE workspace=? AND created>? AND kind NOT IN ('promotion','inbound')",
             (workspace, now - 60),
         ).fetchone()
 
@@ -490,13 +503,16 @@ class Store:
         job_id = uuid.uuid4().hex
         db.execute(
             """INSERT INTO jobs (id,workspace,channel,provider,recipient,body,agent,sim_slot,status,
-               idem,fingerprint,created,updated,expires,kind,campaign_id,not_before,invite,target_device)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               idem,fingerprint,created,updated,expires,kind,campaign_id,not_before,invite,target_device,relay_fallback)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (job_id, workspace, channel, payload["provider"], payload["recipient"], self.vault.seal(payload.get("text", "")),
              payload.get("agent", ""), payload.get("sim_slot"), "queued", idem, fingerprint, now, now,
              now + payload["ttl"], kind, campaign_id, not_before, 1 if payload.get("invite") else 0,
-             payload.get("device") or ""),
+             payload.get("device") or "", 1 if payload.get("relay_fallback") else 0),
         )
+        content = {"template": payload["template"]} if payload.get("template") else payload.get("media")
+        if content:
+            db.execute("UPDATE jobs SET media_url=? WHERE id=?", (self.vault.seal(json.dumps(content)), job_id))
         self._event(db, job_id, "queued", "Request accepted", now)
         return self.public(db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone())
 
@@ -626,7 +642,7 @@ class Store:
             "SELECT workspace,provider,target_device,provider_ref FROM jobs WHERE id=?", (job_id,)
         ).fetchone()
         device = self._job_webhook_device(job) if job else ""
-        if job and job["provider"] != "simulator" and self._webhook_target(db, job["workspace"], device):
+        if job and self._webhook_target(db, job["workspace"], device):
             db.execute("INSERT INTO deliveries(event_id,due) VALUES (?,?)", (event.lastrowid, now))
             db.webhook_ready = True
 
@@ -655,7 +671,13 @@ class Store:
 
     def transition(self, job_id, status, detail, provider_ref="", call_uuid=""):
         with self.connection(True) as db:
-            return self._transition(db, job_id, status, detail, provider_ref, call_uuid)
+            changed = self._transition(db, job_id, status, detail, provider_ref, call_uuid)
+            if provider_ref and status == "provider_accepted":
+                row = db.execute("SELECT workspace,provider FROM jobs WHERE id=?", (job_id,)).fetchone()
+                if row and row["provider"] in {"openwa", "meta"}:
+                    from .whatsapp import apply_receipts
+                    apply_receipts(self, db, *row, provider_ref)
+            return changed
 
     def defer_android_connection(self, job):
         with self.connection(True) as db:
@@ -725,7 +747,7 @@ class Store:
             )
         # Service traffic on live providers requires recorded recipient consent. A web call nobody is invited to
         # (the developer opens the link) contacts no one, so it needs no consent; an SMS invitation does.
-        if row["kind"] == "service" and row["provider"] != "simulator" and not (
+        if row["kind"] == "service" and not (
             row["provider"] == "web" and not row["invite"]
         ):
             if not self._consented(db, row["workspace"], row["recipient"], row["channel"]):
@@ -760,8 +782,11 @@ class Store:
 
     @staticmethod
     def _history_filter(workspace, channel, recipient, status, provider, since, until, device=""):
-        sql = " FROM jobs WHERE workspace=? AND channel=?"
-        args = [workspace, channel]
+        sql = " FROM jobs WHERE workspace=?"
+        args = [workspace]
+        if channel:
+            sql += " AND channel=?"
+            args.append(channel)
         if device:
             sql += " AND provider='handset' AND (target_device=? OR provider_ref=?)"
             args.extend([device, device])
@@ -771,9 +796,7 @@ class Store:
         if status:
             sql += " AND status=?"
             args.append(status)
-        if provider == "live":
-            sql += " AND provider!='simulator'"
-        elif provider:
+        if provider:
             sql += " AND provider=?"
             args.append(provider)
         if since is not None:
@@ -791,12 +814,125 @@ class Store:
             rows = db.execute(
                 "SELECT *" + sql + " ORDER BY created DESC,id DESC LIMIT ? OFFSET ?", (*args, limit, offset)
             )
-            return [{**self.public(row), "text": self.vault.open(row["body"])} for row in rows]
+            return [{**self.public(row), "text": self.vault.open_or_empty(row["body"])} for row in rows]
 
     def history_total(self, workspace, channel, recipient="", status="", provider="", since=None, until=None, device=""):
         sql, args = self._history_filter(workspace, channel, recipient, status, provider, since, until, device)
         with self.connection() as db:
             return db.execute("SELECT count(*)" + sql, args).fetchone()[0]
+
+    def unified_activity(self, workspace, device="", limit=20, offset=0,
+                         channel="", status="", provider="", recipient="",
+                         since=None, until=None):
+        include_jobs = 0 if status == "received" else 1
+        include_inbound = 1 if (
+            channel in ("", "sms")
+            and status in ("", "received")
+            and provider in ("", "live", "handset", "android")
+        ) else 0
+        params = {
+            "workspace": workspace,
+            "device": device,
+            "channel": channel,
+            "status": status,
+            "provider": provider,
+            "recipient": recipient,
+            "since": since,
+            "until": until,
+            "include_jobs": include_jobs,
+            "include_inbound": include_inbound,
+            "limit": limit,
+            "offset": offset,
+        }
+        # Page references across both tables first. Message bodies are decrypted only for visible rows.
+        with self.connection() as db:
+            db.execute("BEGIN")
+            total = db.execute(
+                """SELECT
+                    (CASE WHEN :include_jobs = 1 THEN (
+                        SELECT count(*) FROM jobs
+                        WHERE workspace=:workspace
+                          AND (:channel='' OR channel=:channel)
+                          AND (:device='' OR (provider='handset' AND (target_device=:device OR provider_ref=:device)))
+                          AND (:recipient='' OR instr(recipient, :recipient) > 0)
+                          AND (:status='' OR status=:status)
+                          AND (:provider='' OR provider=:provider)
+                          AND (:since IS NULL OR created>=:since)
+                          AND (:until IS NULL OR created<=:until)
+                    ) ELSE 0 END)
+                    +
+                    (CASE WHEN :include_inbound = 1 THEN (
+                        SELECT count(*) FROM inbound i
+                        WHERE i.workspace=:workspace
+                          AND (:device='' OR i.device=:device)
+                          AND (:recipient='' OR instr(i.sender, :recipient) > 0)
+                          AND (:since IS NULL OR i.created>=:since)
+                          AND (:until IS NULL OR i.created<=:until)
+                          AND (
+                            :provider NOT IN ('handset', 'android')
+                            OR (:provider='handset' AND EXISTS (
+                                SELECT 1 FROM handsets h WHERE h.workspace=i.workspace AND h.id=i.device
+                            ))
+                            OR (:provider='android' AND NOT EXISTS (
+                                SELECT 1 FROM handsets h WHERE h.workspace=i.workspace AND h.id=i.device
+                            ))
+                          )
+                    ) ELSE 0 END)""",
+                params,
+            ).fetchone()[0]
+            rows = db.execute(
+                """WITH page AS (
+                    SELECT 'job' AS source, rowid AS position, created
+                    FROM jobs
+                    WHERE :include_jobs = 1
+                      AND workspace=:workspace
+                      AND (:channel='' OR channel=:channel)
+                      AND (:device='' OR (provider='handset' AND (target_device=:device OR provider_ref=:device)))
+                      AND (:recipient='' OR instr(recipient, :recipient) > 0)
+                      AND (:status='' OR status=:status)
+                      AND (:provider='' OR provider=:provider)
+                      AND (:since IS NULL OR created>=:since)
+                      AND (:until IS NULL OR created<=:until)
+                    UNION ALL
+                    SELECT 'sms' AS source, i.rowid AS position, i.created AS created
+                    FROM inbound i
+                    WHERE :include_inbound = 1
+                      AND i.workspace=:workspace
+                      AND (:device='' OR i.device=:device)
+                      AND (:recipient='' OR instr(i.sender, :recipient) > 0)
+                      AND (:since IS NULL OR i.created>=:since)
+                      AND (:until IS NULL OR i.created<=:until)
+                      AND (
+                        :provider NOT IN ('handset', 'android')
+                        OR (:provider='handset' AND EXISTS (
+                            SELECT 1 FROM handsets h WHERE h.workspace=i.workspace AND h.id=i.device
+                        ))
+                        OR (:provider='android' AND NOT EXISTS (
+                            SELECT 1 FROM handsets h WHERE h.workspace=i.workspace AND h.id=i.device
+                        ))
+                      )
+                    ORDER BY created DESC, source, position DESC
+                    LIMIT :limit OFFSET :offset
+                )
+                SELECT j.*, page.source, page.position, page.created AS activity_time,
+                       i.sender, i.message, i.device, h.id AS handset_id
+                FROM page
+                LEFT JOIN jobs j ON page.source='job' AND j.rowid=page.position
+                LEFT JOIN inbound i ON page.source='sms' AND i.rowid=page.position
+                LEFT JOIN handsets h ON h.workspace=i.workspace AND h.id=i.device
+                ORDER BY page.created DESC, page.source, page.position DESC""",
+                params,
+            )
+            items = []
+            for row in rows:
+                if row["source"] == "job":
+                    items.append({**self.public(row), "text": self.vault.open_or_empty(row["body"])})
+                else:
+                    items.append({"id": "inbound-sms-" + str(row["position"]), "kind": "inbound", "channel": "sms",
+                                  "provider": "handset" if row["handset_id"] else "android", "recipient": row["sender"],
+                                  "status": "received", "created": row["activity_time"], "phone": row["device"],
+                                  "text": self.vault.open_or_empty(row["message"]), "connection_retries": 0})
+            return {"items": items, "total": total}
 
     @staticmethod
     def _handset_filter(workspace, channel, device, recipient, status, since, until):
@@ -829,7 +965,7 @@ class Store:
             rows = db.execute(
                 "SELECT *" + sql + " ORDER BY created DESC,id DESC LIMIT ? OFFSET ?", (*args, limit, offset)
             )
-            return [{**self.public(row), "text": self.vault.open(row["body"])} for row in rows]
+            return [{**self.public(row), "text": self.vault.open_or_empty(row["body"])} for row in rows]
 
     def handset_activity_total(self, workspace, channel="", device="", recipient="", status="", since=None, until=None):
         sql, args = self._handset_filter(workspace, channel, device, recipient, status, since, until)
@@ -879,7 +1015,7 @@ class Store:
             if not self._transition(db, job_id, "cancelled", "Cancelled by API"):
                 raise Problem(409, "Only queued requests can be cancelled")
 
-    def _queue_inbound_webhook(self, db, workspace, provider, device, event_id, sender, message, received_at, created):
+    def _queue_inbound_webhook(self, db, workspace, provider, device, event_id, sender, message, received_at, created, channel="sms"):
         if not self._webhook_target(db, workspace, device):
             return
         body = json.dumps({
@@ -887,7 +1023,7 @@ class Store:
             "delivery_id": f"inbound:{workspace}:{device}:{event_id}",
             "workspace": workspace,
             "device": device,
-            "channel": "sms",
+            "channel": channel,
             "provider": provider,
             "sender": sender,
             "message": message[:4000],
@@ -1012,6 +1148,13 @@ class Store:
                    ORDER BY updated LIMIT 4""", (workspace, now - 1200, now - 5, now - 690, now - 7),
             )]
 
+    def interrupted_sim_calls(self, workspace):
+        with self.connection() as db:
+            return [row["id"] for row in db.execute(
+                """SELECT id FROM jobs WHERE provider='sim_sip' AND workspace=?
+                   AND status IN ('dispatching','provider_accepted','ringing','answered','unknown')""", (workspace,),
+            )]
+
     def reconcile_candidates(self):
         with self.connection() as db:
             return [self.readable(row) for row in db.execute(
@@ -1111,7 +1254,8 @@ class Store:
     def prune(self):
         now = time.time()
         with self.connection(True) as db:
-            db.execute("UPDATE jobs SET media_url='' WHERE media_url!='' AND (created<? OR status IN ('failed','completed','expired','cancelled'))",
+            db.execute("DELETE FROM whatsapp_receipts WHERE created<?", (now - 86400,))
+            db.execute("UPDATE jobs SET media_url='' WHERE provider NOT IN ('meta','openwa') AND media_url!='' AND (created<? OR status IN ('failed','completed','expired','cancelled'))",
                        (now - 3600,))
             db.execute("UPDATE jobs SET body='',media_url='' WHERE created<? AND status NOT IN ('queued','dispatching')",
                        (now - self.settings.message_text_days * 86400,))

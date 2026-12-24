@@ -1,0 +1,11 @@
+# Temp lab URL: https://call.aibzr.com (Caddy TLS on 80/443).
+# Prerequisites: DNS A record call.aibzr.com → your VPS public IP.
+#   docker compose -f compose.yaml -f compose.prod.yaml -f compose.call-aibzr.yaml up -d --build
+services:
+  caddy:
+    environment:
+      HTTPPHONE_DOMAIN: call.aibzr.com
+  gateway:
+    environment:
+      HTTPPHONE_PUBLIC_URL: https://call.aibzr.com
+      HTTPPHONE_LIVE_WORKSPACE: local

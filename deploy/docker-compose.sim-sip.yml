@@ -1,0 +1,15 @@
+services:
+  voice:
+    image: andrius/asterisk:20
+    network_mode: host
+    volumes:
+      - ${VOICE_ENGINE_CONFIG_DIR}:/mnt/httpphone:ro
+      - ./voice-engine/docker-bootstrap.sh:/docker-bootstrap.sh:ro
+    entrypoint: ["/bin/sh", "/docker-bootstrap.sh"]
+    restart: unless-stopped
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"

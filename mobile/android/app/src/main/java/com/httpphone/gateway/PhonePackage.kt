@@ -69,6 +69,11 @@ class PhoneModule(private val context: ReactApplicationContext) : ReactContextBa
         data.putDouble("lastSyncAt", PhoneService.lastSyncAt.toDouble())
         data.putDouble("jobsHandled", PhoneService.jobsHandled.get().toDouble())
         data.putBoolean("charging", PhoneSettings.isCharging(context))
+        // Home "This phone" card and Settings pairing line. Additive display fields only.
+        data.putInt("batteryLevel", batteryLevel(context))
+        data.putString("versionName", BuildConfig.VERSION_NAME)
+        data.putInt("versionCode", BuildConfig.VERSION_CODE)
+        data.putBoolean("releaseBuild", !BuildConfig.DEBUG)
         data.putBoolean("online", PhoneSettings.hasNetwork(context))
         data.putBoolean("batteryUnrestricted", PhoneSettings.isBatteryUnrestricted(context))
         data.putString("deviceName", Build.MODEL)
@@ -108,6 +113,18 @@ class PhoneModule(private val context: ReactApplicationContext) : ReactContextBa
         data.putBoolean("setupDone", GatewaySetup.setupDone(context))
         data.putBoolean("smsGranted", GatewaySetup.smsGranted(context))
         data.putBoolean("phoneGranted", GatewaySetup.phoneGranted(context))
+        val sipSnap = SipDialerEngine.snapshotJson(context)
+        data.putString("sipMode", sipSnap.optString("mode"))
+        data.putBoolean("sipConfigured", sipSnap.optBoolean("configured"))
+        data.putBoolean("sipRegistered", sipSnap.optBoolean("registered"))
+        data.putString("sipCallState", sipSnap.optString("callState"))
+        data.putString("sipRemoteParty", sipSnap.optString("remoteParty"))
+        data.putBoolean("micGranted", sipSnap.optBoolean("micGranted"))
+        if ("voice" in channels) {
+            data.putBoolean("voiceBridgeReady", SipDialerEngine.isRegistered())
+            data.putBoolean("voiceHelperRunning", false)
+            data.putString("bridgeDetail", SipDialerEngine.statusDetail())
+        }
         data.putBoolean("notificationsRequired", GatewaySetup.notificationsRequired())
         data.putBoolean("notificationsGranted", GatewaySetup.notificationsGranted(context))
         data.putBoolean("backgroundDataRestricted", GatewaySetup.backgroundDataRestricted(context))
@@ -130,6 +147,14 @@ class PhoneModule(private val context: ReactApplicationContext) : ReactContextBa
         data.putBoolean("channelsKnown", GatewayStatus.channelsKnown(context))
         data.putArray("channelsEnabled", enabledChannels)
         promise.resolve(data)
+    }
+
+    // Battery percentage for the Home card, or -1 when Android cannot report it.
+    private fun batteryLevel(context: Context): Int {
+        val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return -1
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 0)
+        return if (level < 0 || scale <= 0) -1 else (level * 100 / scale)
     }
 
     @ReactMethod
@@ -250,17 +275,113 @@ class PhoneModule(private val context: ReactApplicationContext) : ReactContextBa
     }
 
     @ReactMethod
-    fun openCallConnectionSettings(kind: String, promise: Promise) {
-        val action = when (kind) {
-            "bluetooth" -> Settings.ACTION_BLUETOOTH_SETTINGS
-            "internet" -> Settings.ACTION_WIRELESS_SETTINGS
-            else -> {
-                promise.reject("unsupported", "Unknown connection setting")
+    fun enableVoice(promise: Promise) {
+        Thread {
+            try {
+                promise.resolve(VoiceEnable.run(context))
+            } catch (e: Exception) {
+                promise.reject("enable_voice", e.message ?: "Could not enable voice")
+            }
+        }.start()
+    }
+
+    @ReactMethod
+    fun voiceReadiness(promise: Promise) {
+        Thread {
+            try {
+                promise.resolve(VoiceEnable.localReadiness(context))
+            } catch (e: Exception) {
+                promise.reject("voice_readiness", e.message ?: "Could not read voice status")
+            }
+        }.start()
+    }
+
+    @ReactMethod
+    fun openAppVoiceDialer(promise: Promise) {
+        try {
+            val origin = Uri.parse(PhoneSettings.prefs(context).getString("server", "").orEmpty())
+            if (!WorkspaceOrigin.allows(origin)) {
+                promise.reject("workspace_origin", "Pair with your workspace server first.")
                 return
             }
+            context.startActivity(Intent(context, AppVoiceDialerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            promise.resolve(null)
+        } catch (e: Exception) {
+            promise.reject("voice_dialer", e.message ?: "Could not open dialer")
         }
+    }
+
+    @ReactMethod
+    fun runTestLab(promise: Promise) {
+        val prefs = PhoneSettings.prefs(context)
+        val server = prefs.getString("server", "")?.trim().orEmpty()
+        val map = Arguments.createMap()
+        map.putString("websiteUrl", server)
+        var gatewayOk = false
+        if (server.isNotEmpty()) {
+            try {
+                val connection = URL(server.trimEnd('/') + "/health").openConnection() as HttpURLConnection
+                connection.connectTimeout = 4000
+                connection.readTimeout = 4000
+                gatewayOk = connection.responseCode == 200
+                connection.disconnect()
+            } catch (_: Exception) {
+                gatewayOk = false
+            }
+        }
+        map.putBoolean("gatewayOk", gatewayOk)
+        map.putBoolean("paired", prefs.contains("token"))
+        map.putBoolean("bridgeCellularReady", SipDialerEngine.isRegistered())
+        map.putString("bridgeDetail", SipDialerEngine.statusDetail())
+        map.putBoolean("passed", gatewayOk && prefs.contains("token"))
+        promise.resolve(map)
+    }
+
+    @ReactMethod
+    fun bridgeHealth(promise: Promise) {
         try {
-            context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val registered = SipDialerEngine.isRegistered()
+            val map = Arguments.createMap()
+            map.putBoolean("cellularReady", registered)
+            map.putBoolean("audioReady", registered && SipDialerEngine.hasMicPermission(context))
+            map.putBoolean("takeover", false)
+            map.putString("detail", SipDialerEngine.statusDetail())
+            map.putString("privileged", "builtin")
+            promise.resolve(map)
+        } catch (e: Exception) {
+            promise.reject("bridge_health", e.message ?: "Could not read SIP dialer status")
+        }
+    }
+
+    @ReactMethod
+    fun openCallConnectionSettings(kind: String, promise: Promise) {
+        try {
+            val intent = when (kind) {
+                "fallback" -> {
+                    val origin = Uri.parse(PhoneSettings.prefs(context).getString("server", "").orEmpty())
+                    if (!WorkspaceOrigin.allows(origin)) {
+                        promise.reject("workspace_origin", "Pair with your workspace server first.")
+                        return
+                    }
+                    Intent(context, FallbackBridgeDialerActivity::class.java)
+                }
+                "sip" -> {
+                    val origin = Uri.parse(PhoneSettings.prefs(context).getString("server", "").orEmpty())
+                    if (!WorkspaceOrigin.allows(origin)) {
+                        promise.reject("workspace_origin", "Pair with your workspace server first.")
+                        return
+                    }
+                    // WebRTC SIP belongs on the desktop portal only; phone uses the native test dialer.
+                    Intent(context, AppVoiceDialerActivity::class.java)
+                }
+                "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                "internet" -> Intent(Settings.ACTION_WIRELESS_SETTINGS)
+                else -> {
+                    promise.reject("unsupported", "Unknown connection setting")
+                    return
+                }
+            }
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             promise.resolve(null)
         } catch (_: android.content.ActivityNotFoundException) {
             promise.reject("settings_unavailable", "Open this connection setting from Android Settings.")
@@ -354,6 +475,46 @@ class PhoneModule(private val context: ReactApplicationContext) : ReactContextBa
     }
 
     @ReactMethod
+    fun connectAndStart(server: String, code: String, promise: Promise) {
+        Thread {
+            try {
+                val prefs = PhoneSettings.prefs(context)
+                if (!prefs.contains("token")) {
+                    val trimmed = code.trim()
+                    check(trimmed.length in listOf(6, 8)) { "Enter the 6- or 8-digit code from the portal." }
+                    check(server.isNotBlank()) { "Enter the portal address from Phones." }
+                    val address = PhoneSettings.address(server)
+                    val data = JSONObject().put("code", trimmed).put("name", Build.MODEL.take(70))
+                    val result = PhoneSettings.post(address, "/v1/handset/pair", data)
+                    PhoneSettings.save(
+                        context, address, result.getString("token"), result.getString("workspace"),
+                        result.optString("name"), GatewayStatus.parse(result),
+                    )
+                    PhoneService.state = "Ready to start"
+                }
+                context.runOnUiQueueThread {
+                    try {
+                        PhoneSettings.requireGatewayNotificationPermission(context)
+                        check(PhoneSettings.prefs(context).edit().putBoolean("autostart", true).commit()) {
+                            "Could not save gateway startup setting."
+                        }
+                        PhoneSettings.startGatewayService(context)
+                        promise.resolve(null)
+                    } catch (e: Exception) {
+                        promise.reject("connect", e.message ?: "Could not start the gateway")
+                    }
+                }
+            } catch (_: PhoneSettings.AccessDenied) {
+                promise.reject("connect", "Invalid or expired pairing code. Create a new code in the portal.")
+            } catch (e: PhoneSettings.Rejected) {
+                promise.reject("connect", "Portal returned HTTP ${e.code}. Check the URL and code.")
+            } catch (e: Exception) {
+                promise.reject("connect", PhoneSettings.friendlyError(e))
+            }
+        }.start()
+    }
+
+    @ReactMethod
     fun start(promise: Promise) {
         try {
             val prefs = PhoneSettings.prefs(context)
@@ -376,10 +537,22 @@ class PhoneModule(private val context: ReactApplicationContext) : ReactContextBa
     @ReactMethod
     fun stop(promise: Promise) {
         try {
+            SipDialerEngine.stop()
             PhoneSettings.stopGatewayService(context)
             promise.resolve(null)
         } catch (error: Exception) {
             promise.reject("stop", error.message ?: "Could not stop gateway")
+        }
+    }
+
+    /** Restart after reboot, on or off, without starting or stopping the gateway now. */
+    @ReactMethod
+    fun setAutostart(enabled: Boolean, promise: Promise) {
+        try {
+            check(PhoneSettings.prefs(context).edit().putBoolean("autostart", enabled).commit()) { "Could not save the restart setting." }
+            promise.resolve(null)
+        } catch (error: Exception) {
+            promise.reject("autostart", error.message ?: "Could not save the restart setting")
         }
     }
 
@@ -479,6 +652,161 @@ class PhoneModule(private val context: ReactApplicationContext) : ReactContextBa
     }
 
 
+
+    @ReactMethod
+    fun sipStatus(promise: Promise) {
+        try {
+            val s = SipDialerEngine.snapshotJson(context)
+            val map = Arguments.createMap()
+            map.putString("mode", s.optString("mode"))
+            map.putBoolean("configured", s.optBoolean("configured"))
+            map.putBoolean("registered", s.optBoolean("registered"))
+            map.putString("detail", s.optString("detail"))
+            map.putString("server", s.optString("server"))
+            map.putInt("port", s.optInt("port", 5060))
+            map.putString("username", s.optString("username"))
+            map.putString("domain", s.optString("domain"))
+            map.putBoolean("manualOverride", s.optBoolean("manualOverride"))
+            map.putBoolean("autoAnswer", s.optBoolean("autoAnswer"))
+            map.putString("callState", s.optString("callState"))
+            map.putString("callDirection", s.optString("callDirection"))
+            map.putString("remoteParty", s.optString("remoteParty"))
+            map.putDouble("callStartedAt", s.optLong("callStartedAt").toDouble())
+            map.putBoolean("muted", s.optBoolean("muted"))
+            map.putBoolean("speaker", s.optBoolean("speaker"))
+            map.putBoolean("micGranted", s.optBoolean("micGranted"))
+            map.putString("lastError", s.optString("lastError"))
+            promise.resolve(map)
+        } catch (e: Exception) {
+            promise.reject("sip", e.message ?: "Could not read SIP dialer status")
+        }
+    }
+
+    @ReactMethod
+    fun sipConfigure(server: String, port: Int, username: String, password: String, domain: String, promise: Promise) {
+        try {
+            SipDialerEngine.configureManual(context, server, port, username, password, domain)
+            promise.resolve(null)
+        } catch (e: Exception) {
+            promise.reject("sip", e.message ?: "Invalid SIP settings")
+        }
+    }
+
+    @ReactMethod
+    fun sipClearManual(promise: Promise) {
+        try {
+            SipDialerEngine.clearManualOverride(context)
+            promise.resolve(null)
+        } catch (e: Exception) {
+            promise.reject("sip", e.message ?: "Could not reset SIP settings")
+        }
+    }
+
+    @ReactMethod
+    fun sipConnect(promise: Promise) {
+        try {
+            SipDialerEngine.ensureStarted(context, forceRestart = true)
+            promise.resolve(null)
+        } catch (e: Exception) {
+            promise.reject("sip", e.message ?: "Could not connect SIP dialer")
+        }
+    }
+
+    @ReactMethod
+    fun sipDisconnect(promise: Promise) {
+        try {
+            SipDialerEngine.stop()
+            promise.resolve(null)
+        } catch (e: Exception) {
+            promise.reject("sip", e.message ?: "Could not disconnect SIP dialer")
+        }
+    }
+
+    @ReactMethod
+    fun sipDial(target: String, promise: Promise) {
+        try {
+            SipDialerEngine.dial(context, target)
+            promise.resolve(null)
+        } catch (e: Exception) {
+            promise.reject("sip", e.message ?: "Could not place SIP call")
+        }
+    }
+
+    @ReactMethod
+    fun sipAnswer(promise: Promise) {
+        try {
+            SipDialerEngine.answer(context)
+            promise.resolve(null)
+        } catch (e: Exception) {
+            promise.reject("sip", e.message ?: "Could not answer SIP call")
+        }
+    }
+
+    @ReactMethod
+    fun sipHangup(promise: Promise) {
+        try {
+            SipDialerEngine.hangup()
+            promise.resolve(null)
+        } catch (e: Exception) {
+            promise.reject("sip", e.message ?: "Could not end SIP call")
+        }
+    }
+
+    @ReactMethod
+    fun sipSetMuted(muted: Boolean, promise: Promise) {
+        SipDialerEngine.setMuted(muted)
+        promise.resolve(null)
+    }
+
+    @ReactMethod
+    fun sipSetSpeaker(speaker: Boolean, promise: Promise) {
+        SipDialerEngine.setSpeaker(context, speaker)
+        promise.resolve(null)
+    }
+
+    @ReactMethod
+    fun sipSendDtmf(digit: String, promise: Promise) {
+        digit.firstOrNull()?.let { SipDialerEngine.sendDtmf(it) }
+        promise.resolve(null)
+    }
+
+    @ReactMethod
+    fun sipSetAutoAnswer(enabled: Boolean, promise: Promise) {
+        SipDialerEngine.setAutoAnswer(context, enabled)
+        promise.resolve(null)
+    }
+
+    /** Legacy no-op: the built-in SIP dialer is the only mode. */
+    @ReactMethod
+    fun sipSetMode(mode: String, promise: Promise) {
+        val next = SipDialerConfig.normalizeMode(mode)
+        promise.resolve(next)
+    }
+
+    @ReactMethod
+    fun sipTestCall(recipient: String, agent: String, promise: Promise) {
+        Thread {
+            try {
+                val server = PhoneSettings.prefs(context).getString("server", null)
+                val token = PhoneSettings.token(context)
+                check(!server.isNullOrBlank() && !token.isNullOrBlank()) { "Pair this phone first." }
+                val clean = recipient.trim()
+                require(clean.matches(Regex("""\+[1-9]\d{7,14}"""))) {
+                    "Enter an allowlisted E.164 test number (e.g. +14155550100) for API Echo Test."
+                }
+                val body = JSONObject()
+                    .put("recipient", clean)
+                    .put("provider", "sim_sip")
+                    .put("agent", agent.ifBlank { "echo" })
+                val res = PhoneSettings.post(server, "/v1/handset/test-call", body, token)
+                promise.resolve(res.optString("id", "queued"))
+            } catch (e: PhoneSettings.Rejected) {
+                promise.reject("sip_test", e.message?.takeIf { it.isNotBlank() } ?: ("Gateway returned HTTP " + e.code))
+            } catch (e: Exception) {
+                promise.reject("sip_test", e.message ?: "Could not queue API test call")
+            }
+        }.start()
+    }
 }
 
 object PhoneSettings {
@@ -849,8 +1177,27 @@ object PhoneSettings {
         val transient get() = code == 408 || code == 425 || code == 429
     }
 
+    fun get(server: String, path: String, token: String? = null, readTimeoutMs: Int = 5000): JSONObject {
+        val base = server.trimEnd('/')
+        val connection = URL("$base$path").openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 5000
+            connection.readTimeout = readTimeoutMs
+            if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
+            val code = connection.responseCode
+            if (code == 401) throw AccessDenied()
+            check(code in 200..299) { "Server returned HTTP $code." }
+            return connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
+        } catch (error: Throwable) {
+            // Only failed exchanges drop the socket; successful ones keep the connection alive for the next poll.
+            connection.disconnect()
+            throw error
+        }
+    }
+
     fun post(server: String, path: String, data: JSONObject, token: String? = null,
-             readTimeoutMs: Int = 5000): JSONObject {
+             readTimeoutMs: Int = 5000, idem: String? = null): JSONObject {
         val connection = URL(server + path).openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
@@ -859,6 +1206,7 @@ object PhoneSettings {
             connection.readTimeout = readTimeoutMs
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
+            if (!idem.isNullOrBlank()) connection.setRequestProperty("Idempotency-Key", idem)
             if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
             connection.outputStream.use { it.write(data.toString().toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
@@ -868,7 +1216,24 @@ object PhoneSettings {
             check(code in 200..299) { "Server returned HTTP $code." }
             if (code == 204) return JSONObject()
             return connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
-        } finally {
+        } catch (error: Rejected) {
+            // Drain the unread 4xx body so the pooled keep-alive connection stays reusable.
+            drainQuietly(connection)
+            throw error
+        } catch (error: Throwable) {
+            connection.disconnect()
+            throw error
+        }
+    }
+
+    /** Reads and closes an error body so HttpURLConnection can reuse the underlying keep-alive connection. */
+    private fun drainQuietly(connection: HttpURLConnection) {
+        try {
+            connection.errorStream?.use { stream ->
+                val sink = ByteArray(4096)
+                while (stream.read(sink) != -1) { }
+            }
+        } catch (_: Exception) {
             connection.disconnect()
         }
     }

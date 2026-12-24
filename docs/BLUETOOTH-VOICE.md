@@ -3,7 +3,7 @@
 ## What works and what needs the physical test
 
 The SIM stays in Android. A nearby Linux host with Bluetooth Classic and
-Asterisk acts as a hands-free device, like a car kit. Asterisk hands two-way
+HTTPPhone Voice Engine acts as a hands-free device, like a car kit. HTTPPhone Voice Engine hands two-way
 call PCM to AI4Calling; HTTPPhone provides the developer API key, consent,
 job log, and signed webhooks. The APK cannot handle Android cellular call
 audio. The Bluetooth route does not need the APK to be open. Pairing an APK
@@ -25,7 +25,7 @@ carrier traffic and no AI usage.
 1. Use a Linux machine near your Android phone. The adapter and the phone
    must support Bluetooth Classic HFP (headset call audio), not just BLE.
    The setup is for Linux with adapter access, not a macOS-only install.
-2. Install BlueZ and Asterisk with the Bluetooth add-on `chan_mobile`
+2. Install BlueZ and HTTPPhone Voice Engine with the Bluetooth add-on `chan_mobile`
    and `app_audiosocket`. Module packaging and setup depend on the
    distribution. Verify versions and modules on your host:
 
@@ -36,8 +36,8 @@ carrier traffic and no AI usage.
    ```
 
    If `chan_mobile` is missing, install a distribution package that provides
-   it or build it with the Asterisk Bluetooth development dependencies.
-   See the [Asterisk Mobile Channel requirements][mobile-requirements].
+   it or build it with the HTTPPhone Voice Engine Bluetooth development dependencies.
+   See the [HTTPPhone Voice Engine Mobile Channel requirements][mobile-requirements].
 3. Verify manually that an approved phone can receive a SIM call from the
    Android phone. If dual-SIM, choose one default for calls on Android
    instead of “Ask every time”. Pair the Linux host and Android in
@@ -58,15 +58,15 @@ carrier traffic and no AI usage.
    ```
 
    Open Android’s Bluetooth screen while discovering it. Only trust the
-   intended test phone. Asterisk opens the HFP connection after its device
+   intended test phone. HTTPPhone Voice Engine opens the HFP connection after its device
    config is loaded; a generic audio connection alone is not proof of HFP.
 4. Copy the necessary entries from
-   [Asterisk’s sample chan_mobile.conf][mobile-config] into the module’s
+   [HTTPPhone Voice Engine’s sample chan_mobile.conf][mobile-config] into the module’s
    active config (verify whether your installation uses `chan_mobile.conf`
    or `mobile.conf`). Set the adapter MAC, handset MAC, and HFP RFCOMM
    port reported for that phone. Use a device section name like
    `android_lab`. See `mobile search` and `mobile show devices` in the
-   Asterisk CLI. Do not invent a device or RFCOMM port.
+   HTTPPhone Voice Engine CLI. Do not invent a device or RFCOMM port.
 5. Point incoming calls on that Bluetooth device at a private context that
    only hangs up, not a public dialplan. For this outbound pilot, prefer
    a dedicated test SIM: the gateway may hang up incoming calls when paired.
@@ -75,8 +75,8 @@ carrier traffic and no AI usage.
 
 ## 2. Connect the Linux services once
 
-1. Run HTTPPhone, AI4Calling API, AI4Calling runtime, and Asterisk on the
-   same Linux host/network namespace. Configure Asterisk HTTP/ARI on
+1. Run HTTPPhone, AI4Calling API, AI4Calling runtime, and HTTPPhone Voice Engine on the
+   same Linux host/network namespace. Configure HTTPPhone Voice Engine HTTP/ARI on
    `127.0.0.1` only, with a dedicated write-capable account. Load the
    AI4Calling repo’s `deploy/sim-gateway/extensions_ai4_sim.conf` in the
    private dialplan. It opens AudioSocket on `127.0.0.1:9092` and limits
@@ -147,7 +147,7 @@ carrier traffic and no AI usage.
    queued, not ringing. Check `GET /v1/activity/voice/<job-id>` with the
    same key, or open **Voice → Activity**. In the portal, **Voice → New
    call → Live → SIM + AI (Bluetooth)** is the equivalent. The configured
-   agent is assigned server-side; no agent or Plivo credentials in the API request.
+   agent is assigned server-side; no agent or cloud-provider credentials in the API request.
 4. In **Webhooks**, save your callback URL and its own signing secret.
    HTTPPhone sends status events with the same job ID, provider
    `bluetooth`, and a unique `delivery_id`. Check
@@ -165,6 +165,37 @@ carrier traffic and no AI usage.
    Do not enable unattended use until a disconnect test proves the
    handset does not continue on its own mic/speaker. If the radio link
    fails completely, software cannot guarantee sending a hangup to the handset.
+
+## Listen live from HTTPPhone
+
+The relay lets a workspace administrator listen to both the caller and the
+agent in **Voice → Activity → Call details → Listen live**. It uses the
+existing call ID to match audio to activity and does not save audio. Let
+test participants know that someone may listen live.
+
+1. Run HTTPPhone in the same network namespace as HTTPPhone Voice Engine and the AI4Calling
+   runtime. Leave the runtime listening on `127.0.0.1:9092`. Configure HTTPPhone
+   with `HTTPPHONE_CALL_AUDIO_PORT=9093` and
+   `HTTPPHONE_CALL_AUDIO_UPSTREAM_PORT=9092` and restart the gateway.
+2. Change the AudioSocket destination in HTTPPhone Voice Engine's `ai4-sim-out` dialplan from
+   `127.0.0.1:9092` to `127.0.0.1:9093`, preserving its existing UUID argument.
+   Reload the dialplan. Keep both TCP ports private and use the HTTPS portal to
+   listen. If a reverse proxy buffers API responses, disable buffering for
+   `/v1/calls/*/audio`.
+3. Place an approved Bluetooth call and wait for **Answered** in the portal.
+   Open call details and select **Listen live**. Check that you hear both sides.
+   Stop listening while the call continues and rejoin to check the controls.
+
+To remove the relay from the call path, restore `127.0.0.1:9092` in HTTPPhone Voice Engine
+before stopping the HTTPPhone relay. The call still uses the published agent
+assigned by the AI4Calling pilot.
+
+To run the entire media path on a VPS without a computer beside the phone,
+use a carrier-provisioned SIP route that delivers the call audio to HTTPPhone Voice Engine.
+The carrier must authorize any number presented on outbound calls. Moving the
+existing pilot to a SIP route requires testing HTTPPhone dispatch and UUID
+correlation against that route before enabling portal listening. An Android
+APK installed by a user cannot extract the required audio from their SIM call.
 
 [mobile-requirements]: https://docs.asterisk.org/Configuration/Channel-Drivers/Mobile-Channel/Mobile-Channel-Requirements/
 [mobile-config]: https://github.com/asterisk/asterisk/blob/master/configs/samples/chan_mobile.conf.sample

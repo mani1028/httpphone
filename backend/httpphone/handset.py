@@ -94,15 +94,29 @@ def migrate(db):
             db.execute("ALTER TABLE handset_pairs ADD COLUMN pending_webhook_secret TEXT NOT NULL DEFAULT ''")
     if "last_reconnect_id" not in columns:
         db.execute("ALTER TABLE handsets ADD COLUMN last_reconnect_id TEXT NOT NULL DEFAULT ''")
+    if "bridge_cellular_ready" not in columns:
+        db.execute("ALTER TABLE handsets ADD COLUMN bridge_cellular_ready INTEGER")
+    if "bridge_detail" not in columns:
+        db.execute("ALTER TABLE handsets ADD COLUMN bridge_detail TEXT NOT NULL DEFAULT ''")
+    if "whatsapp_ready" not in columns:
+        db.execute("ALTER TABLE handsets ADD COLUMN whatsapp_ready INTEGER")
+    if "whatsapp_detail" not in columns:
+        db.execute("ALTER TABLE handsets ADD COLUMN whatsapp_detail TEXT NOT NULL DEFAULT ''")
     if _unique_on_workspace(db):
         db.execute("""CREATE TABLE handsets_next (
             id TEXT PRIMARY KEY, workspace TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
             name TEXT NOT NULL, last_seen REAL NOT NULL, paired REAL NOT NULL DEFAULT 0,
             channel_sms INTEGER NOT NULL DEFAULT 1, channel_voice INTEGER NOT NULL DEFAULT 1,
-            channel_whatsapp INTEGER NOT NULL DEFAULT 1, last_reconnect_id TEXT NOT NULL DEFAULT '')""")
-        db.execute("""INSERT INTO handsets_next (id,workspace,token_hash,name,last_seen,paired,channel_sms,channel_voice,channel_whatsapp,last_reconnect_id)
+            channel_whatsapp INTEGER NOT NULL DEFAULT 1, last_reconnect_id TEXT NOT NULL DEFAULT '',
+            bridge_cellular_ready INTEGER, bridge_detail TEXT NOT NULL DEFAULT '',
+            whatsapp_ready INTEGER, whatsapp_detail TEXT NOT NULL DEFAULT '')""")
+        db.execute("""INSERT INTO handsets_next (
+                id,workspace,token_hash,name,last_seen,paired,channel_sms,channel_voice,channel_whatsapp,
+                last_reconnect_id,bridge_cellular_ready,bridge_detail,whatsapp_ready,whatsapp_detail)
             SELECT id,workspace,token_hash,name,last_seen,paired,
-                   COALESCE(channel_sms,1), COALESCE(channel_voice,1), COALESCE(channel_whatsapp,1),last_reconnect_id FROM handsets""")
+                   COALESCE(channel_sms,1), COALESCE(channel_voice,1), COALESCE(channel_whatsapp,1),last_reconnect_id,
+                   bridge_cellular_ready, COALESCE(bridge_detail,''), whatsapp_ready, COALESCE(whatsapp_detail,'')
+            FROM handsets""")
         db.execute("DROP TABLE handsets")
         db.execute("ALTER TABLE handsets_next RENAME TO handsets")
     db.execute("CREATE INDEX IF NOT EXISTS handsets_workspace ON handsets(workspace)")
@@ -193,14 +207,27 @@ def status(store, workspace):
     cutoff = time.time() - ONLINE_WINDOW_SECONDS
     with store.connection() as db:
         rows = db.execute(
-            """SELECT id,name,last_seen,paired,channel_sms,channel_voice,channel_whatsapp,last_reconnect_id
+            """SELECT id,name,last_seen,paired,channel_sms,channel_voice,channel_whatsapp,last_reconnect_id,
+                      bridge_cellular_ready,bridge_detail,whatsapp_ready,whatsapp_detail
                FROM handsets WHERE workspace=? ORDER BY paired,id""", (workspace,)
         ).fetchall()
-    phones = [
-        {"id": row["id"], "name": row["name"], "online": row["last_seen"] >= cutoff, "paired_at": row["paired"],
-         "last_seen": row["last_seen"], "last_reconnect_id": row["last_reconnect_id"], "channels": {name: bool(row[f"channel_{name}"]) for name in CHANNELS}}
-        for row in rows
-    ]
+    phones = []
+    for row in rows:
+        phone = {
+            "id": row["id"], "name": row["name"], "online": row["last_seen"] >= cutoff, "paired_at": row["paired"],
+            "last_seen": row["last_seen"], "last_reconnect_id": row["last_reconnect_id"],
+            "channels": {name: bool(row[f"channel_{name}"]) for name in CHANNELS},
+        }
+        if row["channel_voice"] and row["bridge_cellular_ready"] is not None:
+            phone["bridge_cellular_ready"] = bool(row["bridge_cellular_ready"])
+            phone["bridge_detail"] = row["bridge_detail"] or ""
+        if row["channel_whatsapp"]:
+            if row["whatsapp_ready"] is not None:
+                phone["whatsapp_ready"] = bool(row["whatsapp_ready"])
+            detail = (row["whatsapp_detail"] or "").strip()
+            if detail:
+                phone["whatsapp_detail"] = detail
+        phones.append(phone)
     return {
         "paired": bool(phones),
         "online": any(phone["online"] for phone in phones),
@@ -483,7 +510,9 @@ def revoke_phone(store, db, workspace, device_id, by):
 
 def auth(store, db, token):
     row = db.execute(
-        "SELECT id,workspace,last_seen FROM handsets WHERE token_hash=?", (digest(token),)
+        """SELECT id,workspace,last_seen,bridge_cellular_ready,bridge_detail
+           FROM handsets WHERE token_hash=?""",
+        (digest(token),),
     ).fetchone()
     if not row or not store.workspace_active(db, row["workspace"]):
         raise Problem(401, "Phone is no longer paired")
@@ -549,40 +578,198 @@ def _pull_channels(db, store, device, channels):
     return enabled, wanted
 
 
-def _pull_response(db, store, workspace, enabled, job=None):
+def _health_unchanged(device, cellular_ready, detail, installed, access_on, ready, screen_available):
+    """True when recording the reported health would rewrite the same values (so no write or fsync is needed)."""
+    keys = device.keys()
+    if cellular_ready is not None:
+        if "bridge_cellular_ready" not in keys or "bridge_detail" not in keys:
+            return False
+        if device["bridge_cellular_ready"] != (1 if cellular_ready else 0):
+            return False
+        if (device["bridge_detail"] or "") != (detail or "")[:240]:
+            return False
+    if not all(value is None for value in (installed, access_on, ready, screen_available)):
+        if "whatsapp_ready" not in keys or "whatsapp_detail" not in keys:
+            return False
+        can_send = None
+        if ready is not None and screen_available is not None:
+            can_send = int(bool(ready and screen_available))
+        if device["whatsapp_ready"] != can_send:
+            return False
+        if (device["whatsapp_detail"] or "") != _whatsapp_health_detail(
+            installed, access_on, ready, screen_available)[:240]:
+            return False
+    return True
+
+
+def record_bridge_health(db, device_id, cellular_ready, detail):
+    if cellular_ready is None:
+        return
+    db.execute(
+        "UPDATE handsets SET bridge_cellular_ready=?, bridge_detail=? WHERE id=?",
+        (1 if cellular_ready else 0, (detail or "")[:240], device_id),
+    )
+
+
+def _whatsapp_health_detail(installed, access_on, ready, screen_available):
+    if installed is False:
+        return "WhatsApp is not installed on the phone"
+    if access_on is False:
+        return FAILURE_REASONS["whatsapp_access_off"]
+    if ready is False:
+        return "Accessibility is on; keep HTTPPhone open until Android starts the automation service"
+    if screen_available is False:
+        return "Screen is off or locked — unlock the phone (HTTPPhone turns the screen on when it can)"
+    if ready and screen_available:
+        return "Ready to claim WhatsApp jobs"
+    return ""
+
+
+def record_whatsapp_health(db, device_id, installed, access_on, ready, screen_available):
+    if all(value is None for value in (installed, access_on, ready, screen_available)):
+        return
+    can_send = None
+    if ready is not None and screen_available is not None:
+        can_send = bool(ready and screen_available)
+    db.execute(
+        "UPDATE handsets SET whatsapp_ready=?, whatsapp_detail=? WHERE id=?",
+        (None if can_send is None else int(can_send), _whatsapp_health_detail(
+            installed, access_on, ready, screen_available)[:240], device_id),
+    )
+
+
+def whatsapp_jobs_waiting(db, workspace, device_id):
+    return bool(db.execute(
+        "SELECT 1 FROM jobs WHERE workspace=? AND provider='handset' AND status='queued' "
+        "AND channel='whatsapp' AND (target_device='' OR target_device=?) LIMIT 1",
+        (workspace, device_id),
+    ).fetchone())
+
+
+def sim_bridge_phone_issue(store, workspace):
+    """When the voice engine sees the phone but its audio helper is not ready on an online handset."""
+    with store.connection() as db:
+        rows = db.execute(
+            """SELECT bridge_cellular_ready, bridge_detail FROM handsets
+               WHERE workspace=? AND last_seen>? AND channel_voice=1""",
+            (workspace, time.time() - HEARTBEAT_INTERVAL_SECONDS * 3),
+        ).fetchall()
+    if not rows:
+        return (
+            "No voice-enabled phone online. Pair HTTPPhone on the same Wi‑Fi, enable Voice, "
+            "and tap Start gateway."
+        )
+    for row in rows:
+        if row["bridge_cellular_ready"] is None:
+            return "Phone has not reported bridge status yet. Start the gateway and wait a few seconds."
+        if row["bridge_cellular_ready"] == 0:
+            detail = (row["bridge_detail"] or "").strip()
+            return detail or "Phone reported the SIP bridge is not ready (check the voice helper and takeover)."
+    return ""
+
+
+def _pull_response(db, store, workspace, enabled, job=None, device=None):
     limit = store.rate_limit(workspace, db)
-    return {
+    payload = {
         "job": job,
         "dispatch_seconds": max(0, int(job["expires"] - time.time())) if job else 0,
         "sms_per_minute": _sms_share(db, workspace, limit),
         "limit_per_minute": limit,
         "enabled_channels": enabled,
     }
+    settings = store.settings
+    if ("voice" in enabled and settings.live_workspace == workspace and settings.sim_sip_ari_port
+            and settings.sim_sip_pbx_host and len(settings.sim_sip_sip_password) >= 16):
+        prefixes = ",".join(
+            number.lstrip("+") for number in settings.sim_sip_numbers
+        ) if settings.sim_sip_numbers else ""
+        payload["sim_sip_bridge"] = {
+            "server": settings.sim_sip_pbx_host,
+            "port": 5060,
+            "username": "httpphone-sim",
+            "password": settings.sim_sip_sip_password,
+            "domain": settings.sim_sip_pbx_host,
+            "mute_earpiece": True,
+            "allowed_prefixes": prefixes,
+        }
+    if device is not None and device["bridge_cellular_ready"] is not None:
+        payload["bridge_health"] = {
+            "cellular_ready": bool(device["bridge_cellular_ready"]),
+            "detail": device["bridge_detail"] or "",
+        }
+    if device is not None and "voice" in enabled:
+        from . import voice_readiness
+
+        payload["voice_readiness"] = voice_readiness.lightweight_for_pull(
+            store.settings,
+            workspace,
+            _voice_device_readiness(device),
+        )
+    return payload
 
 
-def pull(store, token, channels=None, *, include_route=False):
+def _voice_device_readiness(device) -> dict:
+    now = time.time()
+    return {
+        "channel_voice": True,
+        "online": device["last_seen"] > now - HEARTBEAT_INTERVAL_SECONDS * 3,
+        "bridge_cellular_ready": device["bridge_cellular_ready"],
+        "bridge_detail": (device["bridge_detail"] if device["bridge_detail"] else ""),
+    }
+
+
+def pull(
+    store,
+    token,
+    channels=None,
+    *,
+    include_route=False,
+    bridge_cellular_ready=None,
+    bridge_detail="",
+    whatsapp_installed=None,
+    whatsapp_access_on=None,
+    whatsapp_ready=None,
+    whatsapp_screen_available=None,
+):
     """Use a short read snapshot; recheck auth and queue under the write lock before claiming."""
     def present(db, device, enabled, job=None):
-        response = _pull_response(db, store, device["workspace"], enabled, job)
+        response = _pull_response(db, store, device["workspace"], enabled, job, device)
         if include_route:
             response["_route"] = (device["workspace"], device["id"])
         return response
 
+    has_health = (
+        bridge_cellular_ready is not None or bridge_detail
+        or whatsapp_installed is not None or whatsapp_access_on is not None
+        or whatsapp_ready is not None or whatsapp_screen_available is not None
+    )
     with store.connection() as db:
         db.execute("BEGIN")  # Auth, capabilities and queue presence see one consistent snapshot.
         device = auth(store, db, token)
-        if device["last_seen"] > time.time() - HEARTBEAT_INTERVAL_SECONDS:
+        if device["last_seen"] > time.time() - HEARTBEAT_INTERVAL_SECONDS and (
+            not has_health or _health_unchanged(
+                device, bridge_cellular_ready, bridge_detail,
+                whatsapp_installed, whatsapp_access_on, whatsapp_ready, whatsapp_screen_available,
+            )
+        ):
             enabled, wanted = _pull_channels(db, store, device, channels)
             if not wanted or not db.execute("SELECT 1 " + _PULL_QUEUE + " LIMIT 1", _pull_args(device, wanted)).fetchone():
                 return present(db, device, enabled)
     with store.connection(True) as db:
         device = auth(store, db, token)
         now = time.time()
-        if device["last_seen"] <= now - HEARTBEAT_INTERVAL_SECONDS:
-            db.execute("UPDATE handsets SET last_seen=? WHERE id=?", (now, device["id"]))
+        db.execute("UPDATE handsets SET last_seen=? WHERE id=?", (now, device["id"]))
+        record_bridge_health(db, device["id"], bridge_cellular_ready, bridge_detail)
+        record_whatsapp_health(
+            db, device["id"], whatsapp_installed, whatsapp_access_on, whatsapp_ready, whatsapp_screen_available,
+        )
+        device = auth(store, db, token)
         enabled, wanted = _pull_channels(db, store, device, channels)
         job = _claim_next(store, db, device, wanted) if wanted else None
-        return present(db, device, enabled, job)
+        response = present(db, device, enabled, job)
+        if "whatsapp" in enabled:
+            response["whatsapp_jobs_waiting"] = whatsapp_jobs_waiting(db, device["workspace"], device["id"])
+        return response
 
 
 def _claim_next(store, db, device, wanted):
@@ -601,7 +788,11 @@ def _claim_next(store, db, device, wanted):
         job = store.readable(job)
         if job["kind"] == "otp":
             job["body"] = otp_text(store.settings, job["id"])
-        return {key: job[key] for key in ("id", "channel", "recipient", "body", "sim_slot", "expires")}
+        keys = ("id", "channel", "recipient", "body", "sim_slot", "expires")
+        payload = {key: job[key] for key in keys}
+        if job.get("relay_fallback"):
+            payload["relay_fallback"] = True
+        return payload
     return None
 
 
@@ -635,6 +826,8 @@ def report(store, token, job_id, outcome, reason=None):
             }
         if outcome == "failed" and reason in FAILURE_REASONS:
             details["failed"] = FAILURE_REASONS[reason]
+        if job["channel"] == "sms" and outcome == "failed" and reason == "generic_failure":
+            details["failed"] = "Android reported an SMS failure without a specific cause. Check the selected SIM’s outgoing SMS balance and service."
         if not store._transition(db, job_id, outcome, details[outcome]):
             raise Problem(409, "Job is not accepting this status")
 

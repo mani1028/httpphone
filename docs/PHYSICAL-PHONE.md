@@ -31,7 +31,13 @@ Open a terminal in the project and run:
 .venv/bin/python scripts/run_local.py --lan YOUR_MAC_LAN_IP
 ```
 
-On the same Wi-Fi, use the printed server address in the Android debug build. After it shows **Online**, send one SMS, place one voice call, and send one WhatsApp message to a test number you control. For handset WhatsApp, first sign into WhatsApp and enable HTTPPhone's WhatsApp accessibility service in the Android app. See [WhatsApp handset setup](WHATSAPP-PHONE.md).
+On the same Wi-Fi, use the printed server address in the Android debug build. Test each enabled service separately:
+
+* **SMS:** pair the phone, grant SMS permission, start the gateway, and send one message to a number you control.
+* **Voice:** grant phone permission and place one ordinary SIM call. Bluetooth and SIP are not needed for this test. The portal receives call state, not the private call audio.
+* **WhatsApp:** use this only as an optional handset test. Sign in to WhatsApp, keep the phone unlocked, enable HTTPPhone accessibility access, and send only to a consenting test number. For production use, configure WhatsApp Cloud API in the portal.
+
+See [WhatsApp handset setup](WHATSAPP-PHONE.md) only if you intentionally test that optional route.
 
 ## Release build and device test matrix
 

@@ -1,0 +1,13 @@
+HTTPPhone voice-bridge-starter
+
+Contains code adapted from Shizuku Manager (https://github.com/RikkaApps/Shizuku)
+Copyright The Shizuku Authors
+Licensed under the Apache License, Version 2.0.
+
+Bundled native binaries:
+- `libshizuku.so` — started after wireless-debug pairing (in-tree per-ABI copies).
+- `libadb.so` — SPAKE2 ADB pairing JNI (extracted from Shizuku Manager v13.6.0 release APK, Apache-2.0).
+
+Both are used only after the user enables wireless debugging and completes pairing.
+
+See the Apache-2.0 LICENSE in the Shizuku repository for full terms.

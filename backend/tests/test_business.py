@@ -18,12 +18,19 @@ class BusinessTests(unittest.TestCase):
         self.addCleanup(self.fixture.doCleanups)
         self.db = self.fixture.db
 
-    def issue(self, client, recipient=PHONE, provider="simulator", idem="otp-1", auth=A):
+    def pair(self, client):
+        code = client.post("/v1/handset/pairing-code", headers=A).json()["code"]
+        token = client.post("/v1/handset/pair", json={"code": code, "name": "OTP Phone"}).json()["token"]
+        return {"Authorization": f"Bearer {token}"}
+
+    def issue(self, client, recipient=PHONE, provider="handset", idem="otp-1", auth=A):
         return client.post("/v1/otp", headers={**auth, "Idempotency-Key": idem},
                            json={"recipient": recipient, "provider": provider, "purpose": "checkout"})
 
-    def test_otp_permission_limits_replay_and_simulator_separation(self):
+    def test_otp_permission_limits_replay_and_live_verification(self):
+        from httpphone.business import otp_code
         with self.fixture.client() as client:
+            phone = self.pair(client)
             token = client.post("/v1/api-keys", headers=A, json={"name": "website", "scope": "otp"}).json()["token"]
             auth = {"Authorization": f"Bearer {token}"}
             self.assertEqual(client.get("/v1/activity/sms", headers=auth).status_code, 403)
@@ -32,17 +39,22 @@ class BusinessTests(unittest.TestCase):
             self.assertNotIn("code", challenge)
             self.assertEqual(challenge["id"], self.issue(client, auth=auth).json()["id"])
             self.assertEqual(self.issue(client, idem="new-key", auth=auth).status_code, 429)
-            self.fixture.wait(client, "sms", challenge["id"], "delivered")
+            pulled = client.post("/v1/handset/pull", headers=phone).json()["job"]
+            self.assertEqual(pulled["id"], challenge["id"])
+            client.post(f"/v1/handset/jobs/{challenge['id']}/result", headers=phone, json={"status": "sent"}).raise_for_status()
+            code = otp_code(client.app.state.store.settings, challenge["id"], "handset")
             path = f"/v1/otp/{challenge['id']}/verify"
-            self.assertEqual(client.post(path, headers=B, json={"code": "123456"}).status_code, 404)
-            self.assertEqual(client.post(path, headers=auth, json={"code": "123456"}).json(),
-                             {"verified": False, "simulation_passed": True})
-            self.assertEqual(client.post(path, headers=auth, json={"code": "123456"}).status_code, 409)
+            self.assertEqual(client.post(path, headers=B, json={"code": code}).status_code, 404)
+            self.assertEqual(client.post(path, headers=auth, json={"code": code}).json(),
+                             {"verified": True, "recipient": PHONE, "purpose": "checkout", "mode": "live"})
+            self.assertEqual(client.post(path, headers=auth, json={"code": code}).status_code, 409)
 
     def test_otp_wrong_attempts_lock_challenge(self):
         with self.fixture.client() as client:
+            phone = self.pair(client)
             challenge = self.issue(client).json()["id"]
-            self.fixture.wait(client, "sms", challenge, "delivered")
+            client.post("/v1/handset/pull", headers=phone).raise_for_status()
+            client.post(f"/v1/handset/jobs/{challenge}/result", headers=phone, json={"status": "sent"}).raise_for_status()
             path = f"/v1/otp/{challenge}/verify"
             for _ in range(5):
                 self.assertEqual(client.post(path, headers=A, json={"code": "123000"}).json(), {"verified": False})
@@ -85,7 +97,7 @@ class BusinessTests(unittest.TestCase):
         store.initialize()
         data = {"recipient": INDIA, "channel": "sms", "allowed": True, "evidence": "approval"}
         save_marketing(store, "studio", data)
-        draft = campaign_create(store, "studio", {"name": "Test", "channel": "sms", "provider": "simulator",
+        draft = campaign_create(store, "studio", {"name": "Test", "channel": "sms", "provider": "android",
                                                   "text": "Demo", "recipients": [INDIA]})
         campaign_launch(store, "studio", draft["id"])
         save_marketing(store, "studio", {**data, "allowed": False})
@@ -110,10 +122,11 @@ class BusinessTests(unittest.TestCase):
         store.transition(call["id"], "provider_accepted", "accepted")
         with self.fixture.client() as client:
             status = client.get("/v1/status", headers=A).json()
-            self.assertEqual(set(status["providers"]), {"android", "handset", "web", "simulator"})
+            self.assertEqual(set(status["providers"]), {"android", "handset", "web"})
             for endpoint, payload in (
                 ("calls", {"recipient": PHONE, "provider": "plivo"}),
                 ("messages", {"recipient": INDIA, "provider": "msg91", "text": "Test"}),
+                ("messages", {"recipient": INDIA, "provider": "simulator", "text": "Test"}),
                 ("whatsapp/messages", {"recipient": INDIA, "provider": "msg91_whatsapp", "text": "Test"}),
                 ("otp", {"recipient": INDIA, "provider": "msg91", "purpose": "login"}),
             ):

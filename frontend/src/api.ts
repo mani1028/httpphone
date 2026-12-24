@@ -19,8 +19,14 @@ export interface Status {
   key_device?: string
   services: Record<Channel, boolean>
   providers: Record<string, boolean>
-  capabilities: { web_invite: boolean }
+  capabilities: {
+    web_invite: boolean
+    call_audio?: boolean
+    dev_sim_voice?: boolean
+    sim_bridge_handset_ready?: boolean
+  }
   web_agents: string[]
+  sim_agents?: string[]
   webhook_enabled: boolean
   android_events_enabled: boolean
   limit_per_minute: number
@@ -35,6 +41,7 @@ export interface Status {
 }
 export interface Job {
   id: string
+  kind?: string
   channel: Channel
   provider: string
   recipient: string
@@ -69,6 +76,21 @@ export interface Authorization {
 }
 export interface Metrics {
   activity: { channel: Channel; provider: string; status: string; count: number }[]
+}
+export interface LabCheck {
+  id: string
+  label: string
+  ok: boolean
+  detail: string
+}
+export interface LabReport {
+  portal_url: string
+  website_url: string
+  lan_ip: string | null
+  sim_sip_enabled: boolean
+  teardown_hint: string
+  passed?: boolean
+  checks?: LabCheck[]
 }
 export type Api = <T>(path: string, method?: string, body?: object, idem?: string, meta?: (headers: Headers) => void) => Promise<T>
 

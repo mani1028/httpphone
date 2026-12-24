@@ -2,66 +2,87 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { FormEvent, ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { apiFor, ApiError, date, label } from './api'
-import type { Api, ApiKey, AuthState, Channel, Job, Metrics, Status, Timeline } from './api'
+import type { Api, ApiKey, AuthState, Channel, Job, LabReport, Metrics, Status, Timeline } from './api'
 import { AccountPanel, SignIn, getAuthState } from './signin'
 import type { SignedIn } from './signin'
 import { ActivityPager, Pager } from './Pager'
 import { activityPageCount } from './pagination'
 import { Avatar, Brand, EmptyState, FieldIcon, Icon, icons, Notice, pageIcon, WhatsAppPhoneRequirements } from './ui'
 import { Smartphone } from 'lucide-react'
+import { StatusPill } from './components/StatusPill'
+import { ProviderPicker } from './components/ProviderPicker'
+import { ConfirmDialog } from './components/ConfirmDialog'
+import { JobDrawer, type SendPrefill } from './components/JobDrawer'
+import { AndroidAppPage } from './pages/AndroidApp'
+import { HowItWorksPage } from './pages/HowItWorks'
+import { SendPage } from './pages/Send'
+import { VoiceTestRoutes } from './VoiceTestRoutes'
 import './style.css'
+import './design-tokens.css'
 
 const OTPPage = lazy(() => import('./business').then(module => ({ default: module.OTPPage })))
 const CampaignPage = lazy(() => import('./business').then(module => ({ default: module.CampaignPage })))
 const DeveloperPage = lazy(() => import('./integrate').then(module => ({ default: module.DeveloperPage })))
+const simBridgeHash = '#sim-bridge'
 
 const formatPairCode = (value: string) => value.length === 8 ? value.replace(/(\d{4})(\d{4})/, '$1 $2') : value.replace(/(\d{3})(\d{3})/, '$1 $2')
 
 /** Name shown on the phone and in pairing copy — must match the Android app label. */
 const GATEWAY_APP_NAME = 'HTTPPhone'
 
-type Page = 'Overview' | 'SMS' | 'Voice' | 'OTP' | 'Campaigns' | 'Phone gateway' | 'WhatsApp' | 'Integrations' | 'Developers' | 'Webhooks' | 'API keys' | 'Settings'
+type Page = 'Activity' | 'Overview' | 'Send' | 'SMS' | 'Voice' | 'OTP' | 'Campaigns' | 'Phone gateway' | 'WhatsApp' | 'Integrations' | 'Developers' | 'Webhooks' | 'API keys' | 'Settings' | 'Android app' | 'How it works'
 const channelPages: Record<Channel, Page> = { sms: 'SMS', voice: 'Voice', whatsapp: 'WhatsApp' }
 const phoneChannels = ['sms', 'voice', 'whatsapp'] as const
-const workspaceNav: { page: Page; label: string }[] = [
-  { page: 'Overview', label: 'Home' },
-  { page: 'SMS', label: 'SMS' },
-  { page: 'Voice', label: 'Voice' },
-  { page: 'WhatsApp', label: 'WhatsApp' },
-  { page: 'Phone gateway', label: 'Phones' },
-  { page: 'Webhooks', label: 'Webhooks' },
-  { page: 'API keys', label: 'API keys' },
-  { page: 'Developers', label: 'Integrate' },
-  { page: 'Settings', label: 'Settings' },
+/* Space Build v5 nav: Workspace / Build / Companion app / Project.
+   'Send' is the one composer (channel tabs above ChannelPage);
+   'Phones' is the Phone gateway page relabelled; 'Android app'
+   and 'How it works' are info pages. Channel pages (SMS/Voice/
+   WhatsApp) stay reachable — they are the per-channel views the
+   Send tabs and phone cards link into. */
+const workspaceNav: { page: Page; label: string; group: string }[] = [
+  { page: 'Overview', label: 'Home', group: 'Workspace' },
+  { page: 'Send', label: 'Send', group: 'Workspace' },
+  { page: 'Activity', label: 'Activity', group: 'Workspace' },
+  { page: 'Phone gateway', label: 'Phones', group: 'Workspace' },
+  { page: 'Settings', label: 'Settings', group: 'Workspace' },
+  { page: 'Developers', label: 'Developers', group: 'Scoped' },
+  { page: 'OTP', label: 'OTP', group: 'Scoped' },
+  { page: 'Campaigns', label: 'Campaigns', group: 'Scoped' },
 ]
 const pageTitle: Record<Page, string> = {
-  Overview: 'Home',
+  Overview: 'HTTPPhone Workspace',
+  Activity: 'Activity',
+  Send: 'Send',
   SMS: 'SMS',
   Voice: 'Voice',
   OTP: 'OTP',
   Campaigns: 'Campaigns',
-  'Phone gateway': 'Phone',
+  'Phone gateway': 'Phones',
   WhatsApp: 'WhatsApp',
   Integrations: 'Integrations',
-  Developers: 'Integrate',
+  Developers: 'Developers',
   Webhooks: 'Webhooks',
   'API keys': 'API keys',
   Settings: 'Settings',
+  'Android app': 'Android app',
+  'How it works': 'How it works',
 }
 const pageLead: Partial<Record<Page, string>> = {
-  Overview: 'Gateway health and recent traffic at a glance.',
+  Overview: 'Your private SMS, Voice and WhatsApp gateway.',
+  Send: 'Pick a channel, pick a phone or route, send.',
   SMS: 'Send texts and check replies from your connected phones.',
-  Voice: 'Place calls and follow their progress.',
-  'Phone gateway': 'Manage Android phones and their sending channels.',
-  WhatsApp: 'Send messages and see what happened to each one.',
+  Voice: 'Calls route to your paired app. The phone dials from its SIM.',
+  'Phone gateway': 'Paired Android phones that send for you. Max 10.',
+  WhatsApp: 'Queued from the portal like SMS — the paired app sends through WhatsApp on the phone. No Meta API needed.',
   Webhooks: 'Receive delivery and inbound events on your server.',
   'API keys': 'Create keys your app uses to call the HTTP API.',
-  Developers: 'One API to test SMS, calls, and WhatsApp from your backend.',
+  Developers: 'Create a key, call the API, the app delivers.',
   Settings: 'Manage workspace channels, sending limits, and connected phones.',
+  'Android app': 'Pair it once — it sends SMS, calls & WhatsApp from API jobs.',
 }
 const keyScopes: { value: string; label: string; tip: string }[] = [
   { value: 'admin', label: 'All', tip: 'Full workspace: phone, webhooks, keys, send, and logs.' },
-  { value: 'dispatch', label: 'Send messages & calls', tip: 'Send SMS, WhatsApp and calls, and read activity. Optionally bind the key to one phone.' },
+  { value: 'dispatch', label: 'Send messages & calls', tip: 'Send SMS, WhatsApp and calls, and read activity.' },
   { value: 'read', label: 'Read only', tip: 'View logs, metrics, and phone status.' },
   { value: 'otp', label: 'OTP', tip: 'Issue and verify one-time codes.' },
   { value: 'marketing', label: 'Campaigns', tip: 'Campaigns and marketing consent.' },
@@ -86,12 +107,12 @@ function ScopeSelect({ value, onChange, disabled = false }: {
 const message = (error: unknown) => error instanceof Error ? error.message : 'Request failed'
 const channelName = (channel: Channel) => channel === 'sms' ? 'SMS' : channel === 'voice' ? 'Voice' : 'WhatsApp'
 
-/** Route names: Android Local Server, handset, and test. */
+/** Route names: Android Local Server and handset. */
 function routeProviderLabel(provider: string, platformCloud: boolean) {
-  if (provider === 'simulator') return 'Test · local'
   if (provider === 'handset') return 'Handset · your SIM'
   if (provider === 'web') return 'Web call'
   if (provider === 'bluetooth') return 'SIM + AI (Bluetooth)'
+  if (provider === 'sim_sip') return 'Testing · SIM + API'
   if (provider === 'android') return platformCloud ? 'Cloud SMS · platform Android local' : 'Android local server'
   return label(provider)
 }
@@ -120,8 +141,14 @@ function Panel({ title, children, className = '', id }: { title: string; childre
   return <section id={id} className={`panel ${className}`.trim()}><h2>{title}</h2>{children}</section>
 }
 
-function State({ value }: { value: string }) {
-  return <span className={`state state-${stateClass(value)}`}>{label(value)}</span>
+function statusText(value: string, provider?: string) {
+  if (provider === 'handset' && value === 'answered') return 'Line active'
+  if (provider === 'handset' && value === 'ringing') return 'Dialing'
+  return label(value)
+}
+
+function State({ value, provider }: { value: string; provider?: string }) {
+  return <span className={`state state-${stateClass(value)}`}>{statusText(value, provider)}</span>
 }
 
 function App() {
@@ -169,7 +196,13 @@ function App() {
 function Workspace({ session, leave }: { session: SignedIn; leave: (reason?: string) => void | Promise<void> }) {
   const initial = session.status
   const [status, setStatus] = useState(initial)
-  const [page, setPage] = useState<Page>(initial.scope === 'otp' ? 'OTP' : initial.scope === 'marketing' ? 'Campaigns' : initial.scope === 'optout' ? 'Developers' : 'Overview')
+  const [page, setPage] = useState<Page>(initial.scope === 'otp' ? 'OTP' : initial.scope === 'marketing' ? 'Campaigns'
+    : initial.scope === 'optout' ? 'Developers' : location.hash === '#whatsapp' && initial.services.whatsapp ? 'WhatsApp'
+    : location.hash === '#send' ? 'Send' : location.hash === '#phones' ? 'Phone gateway'
+    : location.hash === '#android-app' ? 'Android app' : location.hash === '#how-it-works' ? 'How it works'
+    : location.hash === '#connections' ? 'Phone gateway' : location.hash === '#activity' ? 'Activity' : initial.services.voice && location.hash === simBridgeHash ? 'Voice' : 'Overview')
+  const [sendChannel, setSendChannel] = useState<Channel>('sms')
+  const [sendPrefill, setSendPrefill] = useState<SendPrefill | null>(null)
   const retries = useRef<Retries>(new Map())
   const api = useCallback<Api>(async <T,>(...args: Parameters<Api>): Promise<T> => {
     try {
@@ -184,14 +217,16 @@ function Workspace({ session, leave }: { session: SignedIn; leave: (reason?: str
   const allowed = (item: Page) => {
     const channel = phoneChannels.find(ch => channelPages[ch] === item)
     if (channel && !status.services[channel]) return false
+    // Info pages are visible to every scope — they explain the product.
+    if (item === 'Android app' || item === 'How it works') return true
     if (status.scope === 'admin') return true
+    if (item === 'Send') return status.scope === 'dispatch' && phoneChannels.some(ch => status.services[ch])
     if (status.scope === 'otp') return ['OTP', 'WhatsApp', 'Developers'].includes(item)
     if (status.scope === 'optout') return item === 'Developers'
     if (status.scope === 'marketing') return ['Campaigns', 'WhatsApp', 'Developers'].includes(item)
-    return ['Overview', 'SMS', 'Voice', 'WhatsApp', 'Phone gateway', 'Developers', 'Settings'].includes(item)
+    return ['Overview', 'Activity', 'SMS', 'Voice', 'WhatsApp', 'Phone gateway', 'Developers', 'Settings'].includes(item)
   }
   const accountName = session.kind === 'account' ? session.username : status.scope === 'admin' ? 'admin' : status.workspace
-  const liveConfigured = status.providers.android
   const heading = useRef<HTMLHeadingElement>(null)
   const [phones, setPhones] = useState<PhoneInfo[]>([])
   const [sendFrom, setSendFrom] = useState<string>()
@@ -199,24 +234,25 @@ function Workspace({ session, leave }: { session: SignedIn; leave: (reason?: str
   const updateWebhookStatus = useCallback((enabled: boolean) => {
     setStatus(current => current.webhook_enabled === enabled ? current : { ...current, webhook_enabled: enabled })
   }, [])
-  const mobileMenu = useRef<HTMLDetailsElement>(null)
   const paired = phones.length > 0
-  const multiPhone = phones.length > 1
   const phonesOnline = phones.filter(phone => phone.online).length
   const onlineChannel = phoneChannels.find(ch => status.services[ch] && phones.some(phone => phone.online && phone.channels[ch]))
   const homeChannel = onlineChannel ?? phoneChannels.find(ch => status.services[ch])
   const activeChannel = phoneChannels.find(ch => channelPages[ch] === page)
+  // Send page: the tab channel, falling back to the first enabled channel.
+  const effectiveSendChannel = status.services[sendChannel] ? sendChannel : homeChannel ?? 'sms'
   const activeServicePaused = activeChannel !== undefined && !status.services[activeChannel]
-  const navItems = workspaceNav.filter(item => allowed(item.page) && (item.page !== 'Phone gateway' || multiPhone))
-  const primaryNav = navItems.filter(item => ['Overview', 'SMS', 'Voice', 'WhatsApp', 'Phone gateway'].includes(item.page))
-  const extraNav = navItems.filter(item => !primaryNav.includes(item))
-  const headerTone = phonesOnline ? 'online' : paired ? 'offline' : 'test ready'
+  const primaryNav = workspaceNav.filter(item =>
+    allowed(item.page) && (item.group === 'Workspace' || ['otp', 'marketing', 'optout'].includes(status.scope))
+  )
+  const headerTone = phonesOnline ? 'online' : paired ? 'offline' : 'idle'
   useEffect(() => {
     if (!['admin', 'read', 'dispatch'].includes(status.scope)) return
-    const needsRoster = page === 'Overview' || page === 'Webhooks'
-      || page === 'API keys' || page === 'Settings' || page === 'Integrations' || (activeChannel && !activeServicePaused)
+    const needsRoster = page === 'Overview' || page === 'Send' || page === 'Activity'
+      || page === 'Developers' || page === 'Webhooks' || page === 'API keys'
+      || page === 'Settings' || page === 'Integrations' || (activeChannel && !activeServicePaused)
     if (!needsRoster) return
-    const liveRoster = page === 'Overview' || Boolean(activeChannel)
+    const liveRoster = page === 'Overview' || page === 'Send' || page === 'Activity' || Boolean(activeChannel)
     let active = true
     let fetching = false
     const refresh = async () => {
@@ -247,15 +283,19 @@ function Workspace({ session, leave }: { session: SignedIn; leave: (reason?: str
     return () => { current = false; document.removeEventListener('visibilitychange', sync) }
   }, [api])
   useEffect(() => {
+    if (location.hash === simBridgeHash && !status.capabilities.dev_sim_voice) {
+      history.replaceState(null, '', `${location.pathname}${location.search}`)
+    }
+  }, [status.capabilities.dev_sim_voice])
+  useEffect(() => {
     if (activeServicePaused) {
       setSendFrom(undefined)
       setPage(['otp', 'marketing'].includes(status.scope) ? 'Developers' : 'Overview')
     }
   }, [activeServicePaused, status.scope])
 
-  const headerBadge = phonesOnline ? `${phonesOnline} online` : paired ? 'Phones offline'
-    : liveConfigured ? 'Test mode available' : 'No phone connected'
-  const currentTitle = page === 'Phone gateway' ? 'Phones' : pageTitle[page]
+  const headerBadge = phonesOnline ? 'All Systems Online' : paired ? 'Phones Offline' : 'Ready to Pair'
+  const currentTitle = pageTitle[page]
   const currentLead = pageLead[page]
   useEffect(() => {
     heading.current?.focus({ preventScroll: true })
@@ -266,9 +306,8 @@ function Workspace({ session, leave }: { session: SignedIn; leave: (reason?: str
     setSendFrom(device)
     setStartPairing(addPhone)
     setPage(next)
-    if (mobileMenu.current) mobileMenu.current.open = false
   }
-  const navButton = (item: (typeof navItems)[number]) => <button type="button" key={item.page}
+  const navButton = (item: (typeof workspaceNav)[number]) => <button type="button" key={item.page}
     aria-current={page === item.page ? 'page' : undefined} onClick={() => navigate(item.page)}>
     <Icon as={pageIcon(item.page)} /><span>{item.label}</span>
   </button>
@@ -281,19 +320,17 @@ function Workspace({ session, leave }: { session: SignedIn; leave: (reason?: str
       <Brand />
       <nav aria-label="Workspace">
         {primaryNav.map(navButton)}
-        {extraNav.length > 0 && <div className="rail-extra">
-          <span className="rail-group-label">Workspace tools</span>
-          {extraNav.map(navButton)}
-        </div>}
       </nav>
       <div className="side-footer">
-        <div className="workspace-meta" title={`Workspace ${status.workspace}`}>
+        <button type="button" className="workspace-meta workspace-meta-card" title={`Workspace ${status.workspace}`}
+          onClick={() => navigate('Settings')}>
           <Avatar name={accountName} />
           <span className="workspace-text">
             <strong>{accountName}</strong>
-            <span className="workspace-role">{scopeLabel(status.scope)} access</span>
+            <span className="workspace-sub">Workspace</span>
           </span>
-        </div>
+          <Icon as={icons.chevron} size={16} className="workspace-chevron" />
+        </button>
         <button type="button" className="text-button" onClick={() => leave()}>
           <Icon as={icons.logout} size={16} />Sign out</button>
       </div>
@@ -305,10 +342,6 @@ function Workspace({ session, leave }: { session: SignedIn; leave: (reason?: str
           <span className="mobile-workspace" title={`Workspace ${status.workspace}`}>
             {accountName}
           </span>
-          {extraNav.length > 0 && <details ref={mobileMenu} className="mobile-tools">
-            <summary>Tools</summary>
-            <nav aria-label="Workspace tools">{extraNav.map(navButton)}</nav>
-          </details>}
           <button type="button" className="text-button icon-only" aria-label="Sign out" onClick={() => leave()}>
             <Icon as={icons.logout} size={18} /></button>
         </div>
@@ -316,60 +349,49 @@ function Workspace({ session, leave }: { session: SignedIn; leave: (reason?: str
       <main className="content" id="main">
         <header>
           <div>
-            <div className="eyebrow">{status.workspace} workspace</div>
+            <div className="eyebrow">{page === 'Overview' ? 'Workspace home' : `${status.workspace} workspace`}</div>
             <h1 tabIndex={-1} ref={heading}>{currentTitle}</h1>
             {currentLead && <p className="page-lead">{currentLead}</p>}
           </div>
           <span className="portal-health" data-tone={headerTone}><span aria-hidden="true" />{headerBadge}</span>
         </header>
-        {page === 'Overview' && <>
-          <section className="portal-welcome">
-            <div>
-              <h2>{onlineChannel ? 'Your gateway is ready' : phonesOnline ? 'No active sending channels'
-                : paired ? 'Your phones are offline' : 'Connect your Android phone'}</h2>
-              <p>{onlineChannel ? 'Send from the portal or connect your application using an API key.'
-                : phonesOnline ? 'Enable a channel in Workspace Settings and on a phone to send from its SIM.'
-                  : paired ? 'Open HTTPPhone on Android and tap Start gateway. If you reinstalled the app, reconnect it from Phones.'
-                  : 'Pair a phone to send with its SIM. You can try the send flow in Test mode first.'}</p>
-              <div className="row">
-                {canSend && homeChannel && <button type="button" onClick={() => navigate(channelPages[homeChannel])}>
-                  <Icon as={icons.send} size={17} />{phonesOnline ? 'Open' : 'Try'} {channelName(homeChannel)}
-                </button>}
-                {status.scope === 'admin' && <button type="button" className={canSend && homeChannel ? 'secondary' : undefined}
-                  onClick={() => navigate('Phone gateway', undefined, true)}>
-                  <Icon as={icons.add} size={17} />Add phone
-                </button>}
-                {paired && !multiPhone && <button type="button" className="secondary" onClick={() => navigate('Phone gateway')}>
-                  <Icon as={Smartphone} size={17} />Manage phone
-                </button>}
-                {status.scope === 'admin' && <button type="button" className="secondary" onClick={() => navigate('API keys')}>Get an API key</button>}
-              </div>
-            </div>
-            <div className="welcome-icon"><Icon as={Smartphone} size={38} /></div>
-          </section>
-          {multiPhone && <section className="panel home-phones">
-            <div className="row spaced">
-              <h2>Your phones</h2>
-              <button type="button" className="text-button" onClick={() => navigate('Phone gateway')}>Manage phones</button>
-            </div>
-            <ul>
-              {phones.map(phone => <li key={phone.id}>
-                <span><strong>{phone.name}</strong> <State value={phone.online ? 'online' : phone.last_seen ? 'offline' : 'paired'} />
-                  <PhoneChannelTags phone={phone} workspace={status.services} /></span>
-                <button type="button" className="text-button" aria-label={`View activity for ${phone.name}`}
-                  onClick={() => navigate('Phone gateway', phone.id)}>View activity</button>
-              </li>)}
-            </ul>
-          </section>}
-          <ActivitySummary api={api} services={status.services} />
-        </>}
+        {page === 'Activity' && <UnifiedActivity api={api} status={status} phones={phones}
+          onOpenSend={prefill => { setSendChannel(prefill.channel); setSendPrefill(prefill); setPage('Send') }} />}
+        {page === 'Overview' && <HomeOverview
+          api={api}
+          status={status}
+          phones={phones}
+          phonesOnline={phonesOnline}
+          canSend={canSend}
+          homeChannel={homeChannel}
+          onAddPhone={() => navigate('Phone gateway', undefined, true)}
+          onApiKeys={() => navigate('Developers')}
+          onSend={() => { if (homeChannel) { setSendChannel(homeChannel); navigate('Send') } }}
+          onActivity={() => navigate('Activity')}
+          onOpenVoice={() => { window.location.hash = simBridgeHash; setPage('Voice') }}
+        />}
+        {page === 'Send' && <SendPage
+          api={api}
+          status={status}
+          phones={phones}
+          retries={retries.current}
+          initialChannel={effectiveSendChannel}
+          prefill={sendPrefill}
+          onClearPrefill={() => setSendPrefill(null)}
+          onOpenActivity={() => navigate('Activity')}
+          onOpenPhones={() => navigate('Phone gateway')}
+        />}
+        {page === 'Android app' && <AndroidAppPage onNavigate={next => navigate(next as Page)} />}
+        {page === 'How it works' && <HowItWorksPage onNavigate={next => navigate(next as Page)} />}
         {activeChannel && !activeServicePaused &&
           <ChannelPage key={`${page}:${sendFrom ?? 'all'}`} channel={activeChannel}
             status={status} api={api} retries={retries.current}
-            paired={paired} phones={phones} onPairPhone={() => navigate('Phone gateway')}
+            paired={paired} phones={phones}
             lockedDevice={sendFrom} composeOnOpen={Boolean(sendFrom)} onViewAll={() => navigate(page)} />}
         {page === 'Phone gateway' && <PhoneGateway key={startPairing ? 'add' : sendFrom ?? 'roster'} initialPhone={sendFrom} initialAdd={startPairing}
-          status={status} api={api} onPhones={setPhones} onSend={launchFromPhone} />}
+          status={status} api={api} onPhones={setPhones} onSend={launchFromPhone}
+          onOpenSend={prefill => { setSendChannel(prefill.channel); setSendPrefill(prefill); setPage('Send') }} />}
+        {page === 'Phone gateway' && (status.providers.meta || status.providers.openwa) && <WhatsAppConnections status={status} api={api} />}
         {page === 'Webhooks' && <Webhooks api={api} status={status} phones={phones}
           updated={updateWebhookStatus} />}
         <Suspense fallback={<p className="muted" role="status">Loading tools…</p>}>
@@ -378,6 +400,19 @@ function Workspace({ session, leave }: { session: SignedIn; leave: (reason?: str
           {page === 'Developers' && <DeveloperPage status={status} paired={paired}
             openKeys={() => navigate('API keys')} openRoutes={() => navigate('Integrations')} openWebhooks={() => navigate('Webhooks')} />}
         </Suspense>
+        {page === 'Developers' && <>
+          <section className="panel" aria-label="API keys">
+            <h2>API keys</h2>
+            <p className="muted">Secret shown once. Keep it on your server.</p>
+            <Keys api={api} phones={phones} />
+          </section>
+          <Webhooks api={api} status={status} phones={phones} updated={updateWebhookStatus} />
+          <section className="panel" aria-label="OTP">
+            <h2>OTP</h2>
+            <p className="muted"><code>POST /v1/otp</code> via SMS (app route). Codes never stored. Only trust <code>verified: true</code> in live mode.</p>
+            <button type="button" className="secondary" onClick={() => navigate('OTP')}>Open OTP</button>
+          </section>
+        </>}
         {page === 'Integrations' && <IntegrationsHub status={status} paired={paired} onNavigate={navigate} />}
         {page === 'Settings' && <Settings api={api} status={status} phoneCount={phones.length}
           identity={session.kind === 'account' ? { kind: 'account', username: session.username } : { kind: 'key' }}
@@ -388,7 +423,7 @@ function Workspace({ session, leave }: { session: SignedIn; leave: (reason?: str
       </main>
     </div>
     <nav className="bottom-tabs" aria-label="Primary">
-      {(primaryNav.length ? primaryNav : extraNav).map(item => <button type="button" key={`tab-${item.page}`}
+      {primaryNav.map(item => <button type="button" key={`tab-${item.page}`}
         aria-current={page === item.page ? 'page' : undefined}
         onClick={() => navigate(item.page)}>
         <Icon as={pageIcon(item.page)} size={20} />
@@ -412,28 +447,27 @@ function IntegrationsHub({ status, paired, onNavigate }: {
   status: Status; paired: boolean; onNavigate: (page: Page) => void
 }) {
   return <>
-    <p className="page-lead integrations-lead">Connect a phone for live delivery, or use the simulator to test your application.</p>
     <div className="integrations-grid">
       <Panel title="Paired Android phone" className="integration-lane">
         <State value={paired ? 'paired' : 'setup required'} />
-        <p>Send SMS and dial calls through {GATEWAY_APP_NAME}. Manage channels for each phone.</p>
+        <p>Manage channels for each phone.</p>
         <button type="button" className="secondary" onClick={() => onNavigate('Phone gateway')}>Phones</button>
       </Panel>
       <Panel title="API and webhooks" className="integration-lane">
         <State value={status.webhook_enabled ? 'webhook configured' : 'optional webhook'} />
-        <p>Connect your backend and run a test request with the built-in simulator.</p>
+        <p>Send through your paired phone and get signed webhooks.</p>
         <button type="button" className="secondary" onClick={() => onNavigate('Developers')}>Integrate</button>
       </Panel>
       {status.providers.bluetooth && !status.key_device && <Panel title="SIM + AI (Bluetooth)" className="integration-lane">
         <State value="configured" />
-        <p>Call an approved number from your Bluetooth-paired Android SIM with the assigned AI4Calling agent.</p>
+        <p>Call an approved number from your Bluetooth-paired SIM with the AI agent.</p>
         <div className="row">
           <button type="button" className="secondary" onClick={() => onNavigate('Developers')}>API example</button>
           {status.services.voice && <button type="button" className="secondary" onClick={() => onNavigate('Voice')}>Voice activity</button>}
         </div>
       </Panel>}
       {status.providers.android && <Panel title="Android Local Server" className="integration-lane">
-        <p>This workspace can send SMS through the configured Android Local Server.</p>
+        <p>Send SMS through the configured Android Local Server.</p>
         <button type="button" className="secondary" onClick={() => onNavigate('SMS')}>Open SMS</button>
       </Panel>}
     </div>
@@ -450,7 +484,7 @@ function PhonePairing({ api, status, phones, reconnectPhone, onClose, onConnecte
   const dialog = useRef<HTMLDialogElement>(null)
   const [name, setName] = useState('')
   const [channels, setChannels] = useState<DeviceChannels>({
-    sms: status.services.sms, voice: status.services.voice, whatsapp: status.services.whatsapp,
+    sms: status.services.sms, voice: false, whatsapp: false,
   })
   const [pairing, setPairing] = useState<PairingCode>()
   const [now, setNow] = useState(Date.now)
@@ -484,8 +518,10 @@ function PhonePairing({ api, status, phones, reconnectPhone, onClose, onConnecte
   }, [])
   useEffect(() => {
     if (!pairing || connected) return
-    const tick = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(tick)
+    const tick = window.setInterval(() => { if (!document.hidden) setNow(Date.now()) }, 1000)
+    const onVisible = () => { if (!document.hidden) setNow(Date.now()) }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => { window.clearInterval(tick); document.removeEventListener('visibilitychange', onVisible) }
   }, [pairing, connected?.id])
 
   async function makeCode(event: FormEvent) {
@@ -537,14 +573,14 @@ function PhonePairing({ api, status, phones, reconnectPhone, onClose, onConnecte
       <div className="pair-install-copy">
         <strong>{lanSetup ? 'Test on the same Wi-Fi' : 'Install HTTPPhone for Android'}</strong>
         <p className="muted">{lanSetup
-          ? 'Use the Wi-Fi test APK with this HTTP address. The public APK requires HTTPS.'
-          : 'Use the signed APK with your secure gateway address.'}</p>
+          ? 'Wi-Fi test APK only. The public APK requires HTTPS.'
+          : 'Use the signed APK.'}</p>
       </div>
       {downloads && <div className="row">
         {lanSetup && downloads.test_apk && <a className="button-link" href={downloads.test_apk} download>Download Wi-Fi test APK</a>}
         {!lanSetup && downloads.apk && <a className="button-link" href={downloads.apk} download>Download HTTPS APK</a>}
         {!lanSetup && downloads.store && <a href={downloads.store} target="_blank" rel="noopener noreferrer">PhonePe Appstore</a>}
-        {lanSetup && !downloads.test_apk && <p className="muted">The Wi-Fi test APK is not available on this gateway. Use an HTTPS gateway or enable local test downloads on the Mac.</p>}
+        {lanSetup && !downloads.test_apk && <p className="muted">Wi-Fi test APK not available. Use an HTTPS gateway or enable local test downloads.</p>}
       </div>}
     </section>}
     {connected ? <div className="pair-confirmation" role="status">
@@ -555,7 +591,7 @@ function PhonePairing({ api, status, phones, reconnectPhone, onClose, onConnecte
       <button type="button" onClick={() => onConnected(connected.id)}>Open phone</button>
     </div> : !pairing || !seconds ? <form className="pair-form" onSubmit={makeCode}>
       {reconnectPhone
-        ? <p className="muted">After reinstalling, open <strong>{GATEWAY_APP_NAME}</strong> and enter a fresh code. This keeps the same phone name, settings, and logs. Using the code replaces the old app connection.</p>
+        ? <p className="muted">Open <strong>{GATEWAY_APP_NAME}</strong> and enter a fresh code. Name, settings, and logs are kept.</p>
         : <p className="muted">Open <strong>{GATEWAY_APP_NAME}</strong> on the Android phone you want to connect.</p>}
       {pairing && <Notice>The code expired. Create a new code to continue.</Notice>}
       {!reconnectPhone && <>
@@ -597,7 +633,7 @@ function PhonePairing({ api, status, phones, reconnectPhone, onClose, onConnecte
         </button>
       </div>
       {lanSetup && !loopback && <p className="muted pair-address-help">This HTTP address works only with the Wi-Fi test APK. Keep the phone and Mac on the same Wi-Fi.</p>}
-      {loopback && <p className="muted pair-address-help">For a real phone on the same Wi-Fi, use the address printed by <code>run_local.py --lan</code> and the Android debug build.
+      {loopback && <p className="muted pair-address-help">For a real phone on the same Wi-Fi, use the address from <code>run_local.py --lan</code>.
         {' '}<button type="button" className="text-button" onClick={() => { setServer('http://10.0.2.2:8000'); setCopied('') }}>Use emulator address</button>
       </p>}
       <div className="pair-code-block">
@@ -606,6 +642,11 @@ function PhonePairing({ api, status, phones, reconnectPhone, onClose, onConnecte
           {copied === 'code' ? 'Copied' : 'Copy code'}
         </button>
       </div>
+      <ol className="checklist">
+        <li className="done"><span className="check-ico">✓</span><div className="step-body"><span className="step-title">Install the app</span><p className="muted small">On the phone that holds the SIM.</p></div></li>
+        <li className="current"><span className="check-ico">2</span><div className="step-body"><span className="step-title">Enter the gateway address + this code</span><p className="muted small">Use the LAN address — localhost is not reachable from the phone.</p></div></li>
+        <li><span className="check-ico">3</span><div className="step-body"><span className="step-title">Approve permissions, tap Start gateway</span><p className="muted small">Online when it pulls its first job (within 35 seconds).</p></div></li>
+      </ol>
       <div className="pair-progress">
         <span role="status"><span className="pair-progress-dot" aria-hidden="true" /> Waiting for phone</span>
         <span>Expires in {countdown}</span>
@@ -625,7 +666,9 @@ function activityTotal(headers: Headers) {
   return value !== null && Number.isSafeInteger(count) && count >= 0 ? count : undefined
 }
 
-function PhoneActivity({ api, status, phone }: { api: Api; status: Status; phone: PhoneInfo }) {
+function PhoneActivity({ api, status, phone, onOpenSend }: {
+  api: Api; status: Status; phone: PhoneInfo; onOpenSend: (prefill: SendPrefill) => void
+}) {
   const [mode, setMode] = useState<'outbound' | 'inbound'>('outbound')
   const [showFilters, setShowFilters] = useState(false)
   const [channel, setChannel] = useState<'' | Channel>('')
@@ -636,6 +679,9 @@ function PhoneActivity({ api, status, phone }: { api: Api; status: Status; phone
   const [filters, setFilters] = useState({ channel: '', recipient: '', status: '', range: '7d' })
   const [jobs, setJobs] = useState<Job[]>([])
   const [inbound, setInbound] = useState<InboundRow[]>([])
+  const [selectedJob, setSelectedJob] = useState<Job | null>(null)
+  const [drawerTimeline, setDrawerTimeline] = useState<Timeline | null>(null)
+  const [loadingTimeline, setLoadingTimeline] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [offset, setOffset] = useState(0)
@@ -716,6 +762,21 @@ function PhoneActivity({ api, status, phone }: { api: Api; status: Status; phone
     }
   }
 
+  const openRow = useCallback(async (job: Job) => {
+    setSelectedJob(job)
+    setDrawerTimeline(null)
+    if (job.kind === 'inbound' || job.id.startsWith('inbound-sms-')) {
+      setLoadingTimeline(false)
+      return
+    }
+    setLoadingTimeline(true)
+    try {
+      setDrawerTimeline(await api<Timeline>(`/v1/activity/${job.channel}/${job.id}`))
+    } catch { setDrawerTimeline(null) }
+    finally { setLoadingTimeline(false) }
+  }, [api])
+  const closeRow = useCallback(() => { setSelectedJob(null); setDrawerTimeline(null) }, [])
+
   return <>
     {error && <Notice error>{error}</Notice>}
     <section className="console device-logs-console phone-activity-console" aria-label={`Activity for ${phone.name}`}>
@@ -776,26 +837,31 @@ function PhoneActivity({ api, status, phone }: { api: Api; status: Status; phone
         {!loading && !error && (mode === 'outbound' ? jobs.length === 0 : inbound.length === 0) &&
           <EmptyState icon={mode === 'outbound' ? icons.activity : icons.inbox}
             title={hasFilters ? 'No matching activity' : mode === 'outbound' ? 'No outgoing activity in the last 7 days' : 'No received SMS in the last 7 days'}>
-            {hasFilters ? 'Clear or change your filters to see more results.'
-              : mode === 'outbound' ? 'New activity from this phone will appear here.' : 'SMS received by this phone will appear here.'}
+            {hasFilters ? 'Clear or change your filters to see more results.' : ''}
           </EmptyState>}
         {!loading && mode === 'outbound' && jobs.length > 0 && <div className="scroll"><table className="data-grid device-logs-table" role="table">
           <thead role="rowgroup"><tr role="row">
             <th scope="col" role="columnheader">When</th><th scope="col" role="columnheader">Channel</th><th scope="col" role="columnheader">To</th>
             <th scope="col" role="columnheader">Status</th><th scope="col" role="columnheader">Preview</th>
           </tr></thead>
-          <tbody role="rowgroup">{jobs.slice(0, pageSize).map(job => <tr role="row" key={job.id}>
+          <tbody role="rowgroup">{jobs.slice(0, pageSize).map(job => <tr role="row" key={job.id} style={{ cursor: 'pointer' }}
+            onClick={() => void openRow(job)}>
             <td role="cell" data-label="When">{date(job.created)}</td>
             <td role="cell" data-label="Channel">{channelName(job.channel)}</td>
             <td role="cell" data-label="To"><code>{job.recipient}</code></td>
-            <td role="cell" data-label="Status"><div><State value={job.status} />
+            <td role="cell" data-label="Status"><div><StatusPill value={job.status} />
               {job.phone_claimed === false && job.status === 'queued' && <span className="activity-source">Waiting for phone</span>}</div></td>
             <td role="cell" data-label="Preview" className="message-cell"><span>{job.text?.slice(0, 80) || '—'}</span></td>
           </tr>)}</tbody>
         </table></div>}
         {!loading && mode === 'inbound' && inbound.length > 0 && <div className="scroll"><table className="data-grid device-logs-table" role="table">
           <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">When</th><th scope="col" role="columnheader">From</th><th scope="col" role="columnheader">Message</th></tr></thead>
-          <tbody role="rowgroup">{inbound.slice(0, pageSize).map(row => <tr role="row" key={`${row.device}:${row.event}`}>
+          <tbody role="rowgroup">{inbound.slice(0, pageSize).map(row => <tr role="row" key={`${row.device}:${row.event}`} style={{ cursor: 'pointer' }}
+            onClick={() => void openRow({
+              id: `inbound-sms-${row.event}`, kind: 'inbound', channel: 'sms', provider: 'handset',
+              recipient: row.sender, status: 'received', created: row.created ?? 0,
+              connection_retries: 0, phone: row.device, text: row.message,
+            })}>
             <td role="cell" data-label="When">{row.created ? date(row.created) : row.received_at || '—'}</td>
             <td role="cell" data-label="From"><code>{row.sender}</code></td>
             <td role="cell" data-label="Message" className="message-cell"><span>{row.message}</span></td>
@@ -806,6 +872,9 @@ function PhoneActivity({ api, status, phone }: { api: Api; status: Status; phone
         count={Math.min(rowCount, pageSize)} total={total} hasMore={rowCount > pageSize} loading={loading}
         onOffset={setOffset} onPageSize={size => { setOffset(0); setPageSize(size) }} />}
     </section>
+    <JobDrawer job={selectedJob} timeline={drawerTimeline} loadingTimeline={loadingTimeline}
+      webhookEnabled={status.webhook_enabled} onClose={closeRow}
+      onSendAgain={prefill => { closeRow(); onOpenSend(prefill) }} />
   </>
 }
 
@@ -839,6 +908,11 @@ function DeviceChannelsEditor({ deviceId, channels, workspace, api, onSaved }: {
     } catch (err) { setError(message(err)) }
     finally { setBusy(false) }
   }
+  const unchanged = phoneChannels.every(ch => channels[ch] === draft[ch])
+  const saveDisabled = busy || !valid || unchanged
+  const saveNote = busy ? 'Saving channels…'
+    : !valid ? 'At least one channel must stay on.'
+    : unchanged ? 'No changes to save.' : ''
   return <>
     {error && <Notice error>{error}</Notice>}
     <fieldset className="device-channel-pick">
@@ -849,9 +923,11 @@ function DeviceChannelsEditor({ deviceId, channels, workspace, api, onSaved }: {
         {channelName(ch)}{!workspace[ch] && <span className="muted"> (workspace off)</span>}
       </label>)}
     </fieldset>
-    <p className="muted">Changes apply to this phone only. Other phones and cloud routes are not affected.
-      The Android app updates on its next sync. At least one channel must stay on.</p>
-    <button type="button" className="secondary" disabled={busy || !valid || phoneChannels.every(ch => channels[ch] === draft[ch])} onClick={() => void save()}>Save channels</button>
+    <p className="muted">This phone only. The app updates on its next sync. At least one channel must stay on.</p>
+    <div className="row">
+      <button type="button" className="secondary" disabled={saveDisabled} onClick={() => void save()}>Save channels</button>
+      {saveNote && <span className="muted small">{saveNote}</span>}
+    </div>
   </>
 }
 
@@ -921,16 +997,15 @@ function DeviceWebhookPanel({ device, detail, api, onSaved }: {
   </>
 }
 
-function PhoneDeviceDetail({ device, status, api, phones, onSend, onRemoved, onReconnect, onChannelsSaved }: {
+function PhoneDeviceDetail({ device, status, api, phones, onRemoved, onChannelsSaved }: {
   device: PhoneInfo; status: Status; api: Api; phones: PhoneInfo[]
-  onSend: (channel: Channel, id: string) => void
   onRemoved: () => void
-  onReconnect: () => void
   onChannelsSaved: (channels: DeviceChannels) => void
 }) {
   const [detail, setDetail] = useState<PhoneDetail>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [confirmRemove, setConfirmRemove] = useState(false)
   const isAdmin = status.scope === 'admin'
   const workspaceChannels: DeviceChannels = {
     sms: status.services.sms, voice: status.services.voice, whatsapp: status.services.whatsapp,
@@ -940,7 +1015,6 @@ function PhoneDeviceDetail({ device, status, api, phones, onSend, onRemoved, onR
   }, [api, device.id])
   useEffect(() => { loadDetail() }, [loadDetail])
   async function remove() {
-    if (!window.confirm(`Remove ${device.name}? Work pinned to this phone is cancelled and its device-specific API keys are revoked.`)) return
     setBusy(true)
     try {
       await api(`/v1/handset/${device.id}`, 'DELETE')
@@ -948,15 +1022,11 @@ function PhoneDeviceDetail({ device, status, api, phones, onSend, onRemoved, onR
     } catch (err) { setError(message(err)) }
     finally { setBusy(false) }
   }
-  const canSendFromPhone = status.scope === 'admin' || status.scope === 'dispatch'
-  const channels = phoneChannels.filter(channel => workspaceChannels[channel] && device.channels[channel])
   return <>
     {error && <Notice error>{error}</Notice>}
     {!device.online && <Notice info>Open HTTPPhone on Android and tap <strong>Start gateway</strong>.
       {isAdmin && <> If you reinstalled it, reconnect to keep using this phone entry.</>}
     </Notice>}
-    {isAdmin && <div className="row"><button type="button" className="secondary" onClick={onReconnect}>Reconnect phone</button></div>}
-
     <div className="phone-detail-grid">
       <section className="panel">
         <h2>Sending channels</h2>
@@ -967,16 +1037,7 @@ function PhoneDeviceDetail({ device, status, api, phones, onSend, onRemoved, onR
           }} />
           : <PhoneChannelTags phone={device} workspace={workspaceChannels} />}
       </section>
-      {canSendFromPhone && channels.length > 0 && <section className="panel phone-send-panel">
-        <h2>Send from {device.name}</h2>
-        <div className="row phone-detail-send">
-          {channels.map(channel => <button key={channel} type="button" className="secondary"
-            onClick={() => onSend(channel, device.id)}>
-            <Icon as={pageIcon(channel === 'sms' ? 'SMS' : channel === 'voice' ? 'Voice' : 'WhatsApp')} size={16} />
-            {channel === 'voice' ? 'Place call' : `Send ${channelName(channel)}`}
-          </button>)}
-        </div>
-      </section>}
+
     </div>
     <details className="panel phone-tools">
       <summary>Developer settings</summary>
@@ -993,25 +1054,45 @@ function PhoneDeviceDetail({ device, status, api, phones, onSend, onRemoved, onR
         <Keys api={api} phones={phones} focusDevice={device.id} />
       </details>}
     </details>
-    {isAdmin && <p className="phone-danger-foot">
-      <button type="button" className="text-button danger-text" disabled={busy} onClick={() => void remove()}>Remove this phone</button>
-    </p>}
+    {isAdmin && <section className="panel phone-danger-zone" aria-label="Danger zone">
+      <h2>Remove this phone</h2>
+      <p className="muted small">Unpairs {device.name} from this workspace. Its job history stays in Activity.</p>
+      <button type="button" className="danger" disabled={busy} onClick={() => setConfirmRemove(true)}>Remove this phone</button>
+    </section>}
+    <ConfirmDialog open={confirmRemove} title={`Remove ${device.name}?`}
+      consequences={['Work pinned to this phone is cancelled.', 'Its device-specific API keys are revoked.', 'The phone is unpaired — the app returns to the pairing screen on its next poll.', 'Its job history stays in Activity.']}
+      confirmLabel="Remove phone" cancelLabel="Keep phone" busy={busy}
+      onConfirm={() => { setConfirmRemove(false); void remove() }} onCancel={() => setConfirmRemove(false)} />
   </>
 }
 
-function PhoneGateway({ status, api, onPhones, onSend, initialPhone, initialAdd }: {
+function PhoneGateway({ status, api, onPhones, onSend, onOpenSend, initialPhone, initialAdd }: {
   status: Status; api: Api; onPhones: (phones: PhoneInfo[]) => void
   onSend: (channel: Channel, id: string) => void
+  onOpenSend: (prefill: SendPrefill) => void
   initialPhone?: string; initialAdd: boolean
 }) {
   const [roster, setRoster] = useState<{ phones: PhoneInfo[]; max_phones: number }>()
   const [error, setError] = useState('')
   const [selectedId, setSelectedId] = useState(initialPhone)
-  const [manageId, setManageId] = useState<string>()
+  const [phoneTab, setPhoneTab] = useState<'activity' | 'configure' | null>(null)
   const [pairTarget, setPairTarget] = useState<'new' | PhoneInfo | undefined>(initialAdd ? 'new' : undefined)
   const full = !!roster && roster.phones.length >= roster.max_phones
   const isAdmin = status.scope === 'admin'
   const pairOpen = Boolean(isAdmin && roster && pairTarget && (pairTarget !== 'new' || !full))
+  const [confirmRemove, setConfirmRemove] = useState<PhoneInfo | null>(null)
+  const [removing, setRemoving] = useState(false)
+  async function removePhone(device: PhoneInfo) {
+    setRemoving(true)
+    try {
+      await api(`/v1/handset/${device.id}`, 'DELETE')
+      setConfirmRemove(null)
+      setSelectedId(current => current === device.id ? undefined : current)
+      setPhoneTab(null)
+      await refresh()
+    } catch (err) { setError(message(err)) }
+    finally { setRemoving(false) }
+  }
   const request = useRef(0)
   const refresh = useCallback(async () => {
     const version = ++request.current
@@ -1030,7 +1111,13 @@ function PhoneGateway({ status, api, onPhones, onSend, initialPhone, initialAdd 
     return () => { request.current++ }
   }, [refresh])
   useEffect(() => {
-    const refreshVisible = () => { if (!document.hidden) void refresh() }
+    let fetching = false
+    const refreshVisible = async () => {
+      if (document.hidden || fetching) return
+      fetching = true
+      try { await refresh() }
+      finally { fetching = false }
+    }
     const timer = window.setInterval(refreshVisible, pairOpen ? 2000 : 6000)
     document.addEventListener('visibilitychange', refreshVisible)
     return () => {
@@ -1040,93 +1127,63 @@ function PhoneGateway({ status, api, onPhones, onSend, initialPhone, initialAdd 
   }, [pairOpen, refresh])
 
   const phones = roster?.phones ?? []
-  const selected = phones.find(device => device.id === (status.key_device || selectedId))
-    ?? (phones.length === 1 ? phones[0] : undefined)
+  const selected = phones.find(device => device.id === selectedId && (!status.key_device || device.id === status.key_device))
   const online = phones.filter(device => device.online).length
-  const managing = selected !== undefined && manageId === selected.id
-  const manageButton = (target: PhoneInfo) => isAdmin && <button type="button" className="secondary"
-    aria-expanded={manageId === target.id} aria-controls={managing ? 'selected-phone-settings' : undefined}
-    onClick={() => setManageId(current => current === target.id ? undefined : target.id)}>
-    <Icon as={icons.manage} size={16} />{managing ? 'Hide settings' : 'Phone settings'}
-  </button>
-
-  return <div className="phones-page">
+  return <div className="phones-page device-workspace">
     {error && <Notice error>{error} <button type="button" className="text-button" onClick={() => void refresh()}>Retry</button></Notice>}
     {!roster && !error && <p className="muted" role="status">Loading phones…</p>}
-    {roster && <section className="panel phone-summary" aria-labelledby="phones-title">
-        <div className="phone-summary-head">
-          <div className="phone-summary-identity">
-            <span className={`phone-card-icon${phones.length === 1 && phones[0].online ? ' is-online' : ''}`}><Icon as={Smartphone} size={21} /></span>
-            <div>
-              <div className="phone-summary-title">
-                <h2 id="phones-title">{phones.length > 1 ? 'Paired phones' : phones[0]?.name ?? 'Connect your first phone'}</h2>
-                {phones.length === 1 && <State value={phones[0].online ? 'online' : phones[0].last_seen ? 'offline' : 'paired'} />}
-              </div>
-              {phones.length === 1
-                ? <PhoneChannelTags phone={phones[0]} workspace={status.services} />
-                : <p className="muted">{phones.length > 1 ? `${online} online · ${phones.length} of ${roster.max_phones} paired`
-                  : 'Install HTTPPhone on the Android phone you want to connect.'}</p>}
-            </div>
-          </div>
-          {isAdmin && <div className="row phone-summary-actions">
-            {phones.length === 1 && selected && manageButton(selected)}
-            <button type="button" disabled={full} onClick={() => setPairTarget('new')}>
-              <Icon as={icons.add} size={16} />{full ? 'Phone limit reached' : 'Add phone'}
-            </button>
-          </div>}
-        </div>
-        {!phones.length && !isAdmin && <Notice info>Ask a workspace admin to connect an Android phone.</Notice>}
-        {phones.length > 1 && <ul className="phone-grid phone-pick-grid" aria-label="Paired phones">
-          {phones.map(device => {
-            const health = device.online ? 'online' : device.last_seen ? 'offline' : 'paired'
-            return <li key={device.id} className="phone-roster-entry">
-              <button type="button" className="phone-card phone-pick" aria-pressed={selected?.id === device.id}
-                onClick={() => { setSelectedId(device.id); setManageId(undefined) }}>
-                <span className={`phone-card-icon${device.online ? ' is-online' : ''}`} aria-hidden="true">
-                  <Icon as={Smartphone} size={20} />
-                </span>
-                <span className="phone-card-body">
-                  <strong>{device.name}</strong>
-                  <PhoneChannelTags phone={device} workspace={status.services} />
-                  <span className="muted">{device.last_seen ? `Last seen ${date(device.last_seen)}` : 'Waiting for gateway to start'}</span>
-                </span>
-                <State value={health} />
-              </button>
-            </li>
-          })}
-        </ul>}
-        {phones.length > 1 && selected && <div className="phone-selected-actions">{manageButton(selected)}</div>}
-      </section>}
-    {roster && phones.length > 1 && !selected && <section className="panel"><EmptyState icon={icons.activity} title="Select a phone">Choose a card above to see only that phone’s activity.</EmptyState></section>}
-    {selected && <section className="selected-phone" aria-label={selected.name}>
-      {isAdmin && managing && <section id="selected-phone-settings" className="selected-phone" aria-label="Phone settings">
-          <PhoneDeviceDetail key={selected.id} device={selected} status={status} api={api} phones={phones} onSend={onSend}
+    {roster && !selected && <header className="panel device-toolbar"><div><strong>My phones ({phones.length})</strong><p className="muted">{online} online · {phones.length - online} offline</p></div>
+      {isAdmin && <button disabled={full} onClick={() => setPairTarget('new')}><Icon as={icons.add} size={16}/>{full ? 'Phone limit reached' : 'Add phone'}</button>}</header>}
+    {roster && !phones.length && <section className="panel"><EmptyState icon={Smartphone} title="Connect your first phone">{isAdmin ? 'Choose Add phone to pair your Android gateway.' : 'Ask a workspace administrator to pair a phone.'}</EmptyState></section>}
+    {!selected && phones.length > 0 && <aside className="panel device-picker" aria-label="My phones">{phones.map(device =>
+      <button key={device.id} className="secondary" onClick={() => { setPhoneTab(null); setSelectedId(device.id) }}>
+        <Icon as={Smartphone} size={19}/><span>{device.name}</span><State value={device.online ? 'online' : 'offline'}/></button>)}</aside>}
+    {selected && <section className="selected-phone device-content" aria-label={selected.name}>
+      <button className="text-button" onClick={() => setSelectedId(undefined)}>← All phones</button>
+      <header className="panel device-header"><div><h2>{selected.name} <State value={selected.online ? 'online' : 'offline'}/></h2>
+        <p className="muted">Android · {selected.last_seen ? 'Last seen ' + date(selected.last_seen) : 'Waiting for first check-in'}</p>
+        <PhoneChannelTags phone={selected} workspace={status.services}/></div>
+        {isAdmin && <button className="secondary" onClick={() => setPairTarget(selected)}>Reconnect</button>}</header>
+      <section className="panel device-actions"><div><strong>Quick actions</strong>{!selected.online && <p className="muted">Start the gateway on this phone to send.</p>}</div>
+        {(['sms','voice','whatsapp'] as const).map(ch => <button key={ch} className="secondary" disabled={!selected.online || !selected.channels[ch] || !status.services[ch] || !['admin','dispatch'].includes(status.scope)} onClick={() => onSend(ch, selected.id)}>
+          {ch === 'sms' ? 'Send SMS' : ch === 'voice' ? 'Place call' : 'Send WhatsApp'}</button>)}</section>
+      <div className="row device-options">
+
+        {isAdmin && <button className="secondary" aria-haspopup="dialog" onClick={() => setPhoneTab('configure')}><Icon as={icons.manage} size={16}/>Phone settings</button>}
+      </div>
+      {phoneTab === 'configure' && isAdmin && <PortalDialog title={selected.name + ' · Settings'} onClose={() => setPhoneTab(null)}>
+      <section id="selected-phone-settings" className="selected-phone" aria-label="Phone settings">
+          <PhoneDeviceDetail key={selected.id} device={selected} status={status} api={api} phones={phones}
             onRemoved={() => {
               const next = { ...roster!, phones: phones.filter(phone => phone.id !== selected.id) }
               setRoster(next)
               onPhones(next.phones)
               setSelectedId(undefined)
-              setManageId(undefined)
+              setPhoneTab(null)
               setPairTarget(undefined)
               void refresh()
             }}
-            onReconnect={() => setPairTarget(selected)}
             onChannelsSaved={channels => {
               const next = { ...roster!, phones: phones.map(phone => phone.id === selected.id ? { ...phone, channels } : phone) }
               setRoster(next)
               onPhones(next.phones)
               void refresh()
             }} />
-      </section>}
-      <PhoneActivity key={selected.id} api={api} status={status} phone={selected} />
+      </section>
+      </PortalDialog>}
+      <PhoneActivity key={selected.id} api={api} status={status} phone={selected} onOpenSend={onOpenSend} />
     </section>}
     {pairOpen && pairTarget && <PhonePairing api={api} status={status} phones={phones}
       reconnectPhone={pairTarget === 'new' ? undefined : pairTarget} onClose={() => setPairTarget(undefined)}
-      onConnected={id => { setSelectedId(id); setManageId(undefined); setPairTarget(undefined) }} onRefresh={refresh} />}
-    {!selected && status.providers.android && isAdmin && <details className="panel">
+      onConnected={id => { setSelectedId(id); setPhoneTab(null); setPairTarget(undefined) }} onRefresh={refresh} />}
+    {status.providers.android && isAdmin && <details className="panel">
       <summary>Local Server health</summary>
       <AndroidHealth api={api} />
     </details>}
+    <ConfirmDialog open={confirmRemove !== null} title={`Remove ${confirmRemove?.name ?? 'phone'}?`}
+      consequences={['Queued jobs for this phone stop immediately.', 'The phone is unpaired — the app returns to the pairing screen on its next poll.', 'Its job history stays in Activity.', 'You can pair it again any time with a fresh code.']}
+      confirmLabel="Remove phone" cancelLabel="Keep phone" busy={removing}
+      onConfirm={() => confirmRemove && void removePhone(confirmRemove)} onCancel={() => setConfirmRemove(null)} />
   </div>
 }
 
@@ -1153,42 +1210,208 @@ function AndroidHealth({ api }: { api: Api }) {
   </div>
 }
 
-function ActivitySummary({ api, services }: { api: Api; services: DeviceChannels }) {
-  const [summary, setSummary] = useState<Metrics>()
+function HomeOverview({
+  api, status, phones, phonesOnline, canSend, homeChannel, onAddPhone, onApiKeys, onSend, onActivity, onOpenVoice,
+}: {
+  api: Api
+  status: Status
+  phones: PhoneInfo[]
+  phonesOnline: number
+  canSend: boolean
+  homeChannel?: Channel
+  onAddPhone: () => void
+  onApiKeys: () => void
+  onSend: () => void
+  onActivity: () => void
+  onOpenVoice: () => void
+}) {
+  const [sentToday, setSentToday] = useState(0)
+  useEffect(() => {
+    let open = true
+    void api<Metrics>('/v1/metrics').then(result => {
+      if (!open) return
+      const total = result.activity.reduce((sum, row) => sum + (status.services[row.channel] ? row.count : 0), 0)
+      setSentToday(total)
+    }).catch(() => {})
+    return () => { open = false }
+  }, [api, status.services])
+
+  const routeCount = useMemo(() => {
+    let count = 1 // handset (paired phone SIM / WhatsApp)
+    if (!status.key_device && status.providers.web) count++
+    if (!status.key_device && status.capabilities.dev_sim_voice) count++
+    if (!status.key_device && status.providers.bluetooth) count++
+    if (status.providers.android) count++
+    if (!status.key_device && status.providers.meta) count++
+    if (!status.key_device && status.providers.openwa) count++
+    return count
+  }, [status.key_device, status.providers])
+
+  return <>
+    <section className="home-hero" aria-label="Workspace overview">
+      <div className="home-hero-copy">
+        <h2>
+          Connect your phone,<br />
+          send SMS, make calls and<br />
+          send WhatsApp — <span className="home-hero-accent">via API.</span>
+        </h2>
+        <div className="home-hero-actions">
+          {status.scope === 'admin' ? (
+            <>
+              <button type="button" className="home-cta-primary" onClick={onAddPhone}>
+                <Icon as={icons.add} size={17} />Add Phone
+              </button>
+              <button type="button" className="home-cta-secondary" onClick={onApiKeys}>
+                <Icon as={icons.key} size={17} />Get API Key
+              </button>
+            </>
+          ) : (
+            <>
+              {canSend && homeChannel && (
+                <button type="button" className="home-cta-primary" onClick={onSend}>
+                  <Icon as={icons.send} size={17} />Send Message
+                </button>
+              )}
+              <button type="button" className="home-cta-secondary" onClick={onActivity}>
+                <Icon as={icons.activity} size={17} />View Activity
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+      <div className="home-hero-art" aria-hidden="true">
+        <svg className="hero-waves" viewBox="0 0 420 220" preserveAspectRatio="none">
+          <path d="M0 165 C90 135, 190 190, 290 140 C350 110, 390 125, 420 110 L420 220 L0 220 Z" fill="rgba(11, 100, 244, 0.08)" />
+          <path d="M40 195 C140 155, 240 205, 345 162 C380 148, 405 152, 420 145 L420 220 L40 220 Z" fill="rgba(11, 100, 244, 0.06)" />
+          <ellipse cx="225" cy="112" rx="135" ry="62" fill="none" stroke="rgba(11, 100, 244, 0.16)" strokeWidth="1.2" transform="rotate(-14 225 112)" />
+          <circle cx="298" cy="40" r="4.5" fill="#1d6ef5" />
+          <circle cx="114" cy="176" r="3" fill="#6aa5ff" />
+        </svg>
+        <div className="hero-phone">
+          <div className="hero-phone-screen">
+            <span className="hero-phone-mark"><Icon as={icons.phone} size={20} /></span>
+            <strong>HTTPPhone</strong>
+          </div>
+        </div>
+        <div className="hero-badge hero-badge-sms">
+          <span className="hero-badge-ico is-sms"><Icon as={icons.chat} size={14} /></span>
+          <span>SMS</span>
+        </div>
+        <div className="hero-badge hero-badge-voice">
+          <span className="hero-badge-ico is-voice"><Icon as={icons.phone} size={14} /></span>
+          <span>Voice</span>
+        </div>
+        <div className="hero-badge hero-badge-whatsapp">
+          <span className="hero-badge-ico is-wa"><Icon as={icons.whatsapp} size={14} /></span>
+          <span>WhatsApp</span>
+        </div>
+      </div>
+    </section>
+    <div className="home-stats">
+      <div className="home-stat-card">
+        <span className="home-stat-ico is-blue"><Icon as={Smartphone} size={18} /></span>
+        <div className="home-stat-num">{phonesOnline}<span className="home-stat-muted"> / {phones.length}</span></div>
+        <div className="home-stat-label">Phones Online</div>
+      </div>
+      <div className="home-stat-card">
+        <span className="home-stat-ico is-green"><Icon as={icons.send} size={18} /></span>
+        <div className="home-stat-num">{sentToday}</div>
+        <div className="home-stat-label">Sent Today</div>
+      </div>
+      <div className="home-stat-card">
+        <span className="home-stat-ico is-purple"><Icon as={icons.layers} size={18} /></span>
+        <div className="home-stat-num">{routeCount}</div>
+        <div className="home-stat-label">Routes</div>
+      </div>
+      <div className="home-stat-card">
+        <span className="home-stat-ico is-amber"><Icon as={icons.gauge} size={18} /></span>
+        <div className="home-stat-num">{status.limit_per_minute}<span className="home-stat-muted"> /min</span></div>
+        <div className="home-stat-label">Workspace Send Limit</div>
+      </div>
+    </div>
+    {status.scope === 'admin' && status.capabilities.dev_sim_voice ? (
+      <TestLabPanel api={api} status={status} onOpenVoice={onOpenVoice} />
+    ) : null}
+  </>
+}
+
+function TestLabPanel({ api, status, onOpenVoice }: { api: Api; status: Status; onOpenVoice: () => void }) {
+  const [report, setReport] = useState<LabReport | null>(null)
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
     let open = true
-    void api<Metrics>('/v1/metrics').then(result => { if (open) setSummary(result) })
-      .catch(err => { if (open) setError(message(err)) })
+    void api<LabReport>('/v1/lab/summary').then(data => {
+      if (open) setReport(data)
+    }).catch(() => {})
     return () => { open = false }
   }, [api])
-  const total = summary?.activity.reduce((sum, row) => sum + (services[row.channel] ? row.count : 0), 0) ?? 0
-  return <Panel title="Last 24 hours">
-    {error && <Notice error>{error}</Notice>}
-    {!summary && !error && <p className="muted loading" role="status">Loading activity…</p>}
-    {summary && total === 0 && <EmptyState icon={icons.activity} title="No traffic yet">
-      Recent traffic appears here for enabled workspace channels.
-    </EmptyState>}
-    {summary && total > 0 && <div className="summary">
-      {phoneChannels.filter(channel => services[channel]).map(channel => {
-        const rows = summary.activity.filter(row => row.channel === channel)
-        const simulated = rows.filter(row => row.provider === 'simulator').reduce((sum, row) => sum + row.count, 0)
-        const live = rows.filter(row => row.provider !== 'simulator').reduce((sum, row) => sum + row.count, 0)
-        return <div key={channel}>
-          <p className="metric-label">{channelName(channel)}</p>
-          <strong>{live + simulated}</strong>
-          <p>{live} live · {simulated} test</p>
+  const runChecks = () => {
+    setBusy(true)
+    setError('')
+    void api<LabReport>('/v1/lab/run', 'POST', {})
+      .then(data => setReport(data))
+      .catch(err => setError(err instanceof Error ? err.message : 'Checks failed'))
+      .finally(() => setBusy(false))
+  }
+  const url = report?.website_url || report?.portal_url || ''
+  return (
+    <section className="panel test-lab" aria-label="Test lab">
+      <div className="test-lab-head">
+        <h2>Test lab</h2>
+        <p className="page-lead">Portal control only — checks gateway and app bridge. All call audio stays on the HTTPPhone app.</p>
+      </div>
+      {url ? (
+        <div className="test-lab-url">
+          <span className="metric-label">Website</span>
+          <a href={url} target="_blank" rel="noreferrer">{url}</a>
         </div>
-      })}
-    </div>}
-  </Panel>
+      ) : null}
+      <div className="test-lab-actions">
+        <button type="button" className="primary" disabled={busy} onClick={runChecks}>
+          {busy ? 'Running checks…' : 'Run all checks'}
+        </button>
+        {status.capabilities.dev_sim_voice ? (
+          <button type="button" className="secondary" onClick={onOpenVoice}>Open voice testing</button>
+        ) : null}
+      </div>
+      {error ? <p className="error" role="alert">{error}</p> : null}
+      {report?.checks?.length ? (
+        <ul className="test-lab-checks">
+          {report.checks.map(row => (
+            <li key={row.id} className={row.ok ? 'is-ok' : 'is-fail'}>
+              <span className="test-lab-mark" aria-hidden="true">{row.ok ? '✓' : '!'}</span>
+              <div>
+                <strong>{row.label}</strong>
+                <p className="muted">{row.detail}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {report?.passed === false ? (
+        <p className="muted test-lab-teardown">When you finish on the server: <code>{report.teardown_hint}</code></p>
+      ) : null}
+    </section>
+  )
 }
 
 type SendMode = 'live' | 'test'
-type RouteProvider = 'handset' | 'android' | 'web' | 'bluetooth'
+type RouteProvider = 'meta' | 'openwa' | 'handset' | 'android' | 'web' | 'bluetooth' | 'sim_sip'
 type PhoneInfo = {
   id: string; name: string; online: boolean; paired_at: number; last_seen: number; channels: DeviceChannels
   last_reconnect_id?: string
+  whatsapp_ready?: boolean
+  whatsapp_detail?: string
+}
+
+function handsetWhatsAppQueuedHint(phones: PhoneInfo[], deviceId?: string): string {
+  const candidates = phones.filter(phone => phone.online && phone.channels.whatsapp)
+  const device = (deviceId ? candidates.find(phone => phone.id === deviceId) : candidates[0]) ?? candidates[0]
+  if (!device) return 'No online phone has WhatsApp enabled. Open HTTPPhone on the sending phone and tap Start gateway.'
+  if (device.whatsapp_detail) return device.whatsapp_detail
+  if (device.whatsapp_ready === false) return 'The phone is not ready for WhatsApp automation yet. Check HTTPPhone on the device.'
+  return 'Waiting for the phone to claim the job. It sends like SMS once accessibility is on and the screen is unlocked.'
 }
 
 function PhoneChannelTags({ phone, workspace }: { phone: PhoneInfo; workspace: DeviceChannels }) {
@@ -1196,6 +1419,179 @@ function PhoneChannelTags({ phone, workspace }: { phone: PhoneInfo; workspace: D
   return available.length ? <span className="phone-channel-tags" aria-label="Enabled sending channels">
     {available.map(channel => <span key={channel}>{channelName(channel)}</span>)}
   </span> : <span className="muted">No sending channels enabled</span>
+}
+
+/* Activity (Space Build v5): filters for channel / status / route /
+   search, StatusPill on every row, and a JobDrawer with the event
+   timeline, webhook delivery, and unknown-retry guidance.
+   Filters apply to the page loaded from /api/v1/activity (20 rows);
+   the per-channel pages keep the full server-side filtered history. */
+// /api/v1/activity can also return OTP jobs, whose channel is 'otp' —
+// channelName() would mislabel those as WhatsApp.
+const activityChannelName = (value: string) => value === 'otp' ? 'OTP' : channelName(value as Channel)
+
+function UnifiedActivity({ api, status, phones, onOpenSend }: {
+  api: Api; status: Status; phones: PhoneInfo[]; onOpenSend: (prefill: SendPrefill) => void
+}) {
+  const [offset, setOffset] = useState(0)
+  const [page, setPage] = useState<{items: Job[]; total: number}>()
+  const [selected, setSelected] = useState<Job>()
+  const [drawerTimeline, setDrawerTimeline] = useState<Timeline | null>(null)
+  const [loadingTimeline, setLoadingTimeline] = useState(false)
+  const [error, setError] = useState('')
+  const [revision, refresh] = useState(0)
+  const [channelFilter, setChannelFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
+  const [providerFilter, setProviderFilter] = useState('')
+  const [deviceFilter, setDeviceFilter] = useState('')
+  const [rangeFilter, setRangeFilter] = useState('')
+  const [search, setSearch] = useState('')
+  const phoneName = (id?: string) => id ? (phones.find(p => p.id === id)?.name ?? id.slice(0, 8)) : ''
+
+  useEffect(() => {
+    let active = true
+    setPage(undefined)
+    setError('')
+    const query = new URLSearchParams({ limit: '20', offset: String(offset) })
+    if (channelFilter) query.set('channel', channelFilter)
+    if (statusFilter) query.set('status', statusFilter)
+    if (providerFilter) query.set('provider', providerFilter)
+    if (deviceFilter) query.set('device', deviceFilter)
+    const trimmed = search.trim()
+    if (trimmed && /^[+0-9]+$/.test(trimmed)) query.set('recipient', trimmed.slice(0, 16))
+    const span = dateRanges.find(item => item.value === rangeFilter)?.seconds
+    if (span) query.set('since', String(Math.floor(Date.now() / 1000) - span))
+    api<{items: Job[]; total: number}>(`/api/v1/activity?${query}`)
+      .then(result => { if (active) setPage(result) })
+      .catch(e => { if (active) setError(e.message) })
+    return () => { active = false }
+  }, [offset, api, revision, channelFilter, statusFilter, providerFilter, deviceFilter, rangeFilter, search])
+
+  const openJob = useCallback(async (job: Job) => {
+    setSelected(job)
+    setDrawerTimeline(null)
+    if (job.kind === 'inbound' || job.id.startsWith('inbound-sms-')) {
+      setLoadingTimeline(false)
+      return
+    }
+    setLoadingTimeline(true)
+    try {
+      const timeline = await api<Timeline>(`/v1/activity/${job.channel}/${job.id}`)
+      setDrawerTimeline(timeline)
+    } catch { setDrawerTimeline(null) }
+    finally { setLoadingTimeline(false) }
+  }, [api])
+  const closeJob = useCallback(() => { setSelected(undefined); setDrawerTimeline(null) }, [])
+  const needle = search.trim().toLowerCase()
+  const isPhoneSearch = !needle || /^[+0-9]+$/.test(needle)
+  const visible = (page?.items ?? []).filter(job =>
+    isPhoneSearch || job.recipient.toLowerCase().includes(needle) || job.id.toLowerCase().includes(needle))
+  const hasFilters = Boolean(channelFilter || statusFilter || providerFilter || deviceFilter || rangeFilter || needle)
+  return <section className="panel">
+    <div className="row spaced">
+      <h2>All activity</h2>
+      <button className="secondary" onClick={() => refresh(n => n + 1)}>Refresh</button>
+    </div>
+    <p className="muted small">Tap any job or inbound SMS for details.</p>
+    <div className="activity-filters">
+      <label>Channel
+        <select value={channelFilter} onChange={event => { setOffset(0); setChannelFilter(event.target.value) }}>
+          <option value="">All channels</option>
+          <option value="sms">SMS</option>
+          <option value="voice">Voice</option>
+          <option value="whatsapp">WhatsApp</option>
+        </select>
+      </label>
+      <label>Status
+        <select value={statusFilter} onChange={event => { setOffset(0); setStatusFilter(event.target.value) }}>
+          <option value="">Any status</option>
+          <option value="delivered">Delivered</option>
+          <option value="completed">Completed (call)</option>
+          <option value="sent">Sent</option>
+          <option value="received">Received (inbound)</option>
+          <option value="queued">Queued</option>
+          <option value="dispatching">Dispatching</option>
+          <option value="failed">Failed</option>
+          <option value="unknown">Unknown</option>
+          <option value="cancelled">Cancelled</option>
+          <option value="expired">Expired</option>
+        </select>
+      </label>
+      <label>Route
+        <select value={providerFilter} onChange={event => { setOffset(0); setProviderFilter(event.target.value) }}>
+          <option value="">All routes</option>
+          <option value="handset">App (SIM)</option>
+          <option value="web">Web call</option>
+        </select>
+      </label>
+      {!status.key_device && phones.length > 0 && <label>Phone
+        <select value={deviceFilter} onChange={event => { setOffset(0); setDeviceFilter(event.target.value) }}>
+          <option value="">All phones</option>
+          {phones.map(phone => <option key={phone.id} value={phone.id}>{phone.name}</option>)}
+        </select>
+      </label>}
+      <label>When
+        <select value={rangeFilter} onChange={event => { setOffset(0); setRangeFilter(event.target.value) }}>
+          {dateRanges.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+        </select>
+      </label>
+      <label>Recipient
+        <input type="text" value={search} placeholder="+1202555…" onChange={event => { setOffset(0); setSearch(event.target.value) }} />
+      </label>
+      {hasFilters && <button type="button" className="text-button" onClick={() => {
+        setOffset(0); setChannelFilter(''); setStatusFilter(''); setProviderFilter(''); setDeviceFilter(''); setRangeFilter(''); setSearch('')
+      }}>Clear filters</button>}
+    </div>
+    {error && <p role="alert">{error}</p>}
+    {page ? <>
+      <p className="muted small">{page.total} matching record{page.total === 1 ? '' : 's'}</p>
+      <div className="job-list">
+        {visible.map(job => <button type="button" className="job-row" key={job.id} onClick={() => void openJob(job)}>
+          <span className="chan-ico" aria-hidden="true"><Icon as={pageIcon(channelPages[job.channel] ?? 'Activity')} size={19} /></span>
+          <span className="job-main">
+            <span className="job-title">{activityChannelName(job.channel)} {job.kind === 'inbound' ? '←' : '→'} {job.recipient}</span><br />
+            <span className="job-meta">{routeProviderLabel(job.provider, false)}{job.phone ? ` · ${phoneName(job.phone)}` : ''} · {date(job.created)} · <span className="mono">{job.id}</span></span>
+          </span>
+          <span className="job-status"><StatusPill value={job.status} /></span>
+        </button>)}
+      </div>
+      {visible.length === 0 && <EmptyState icon={icons.search} title="No jobs match those filters">
+        Widen the filters, or send a test from Send.
+      </EmptyState>}
+    </> : !error && <p>Loading activity…</p>}
+    <div className="row"><button disabled={!offset} onClick={() => setOffset(offset - 20)}>Previous</button>
+      <button disabled={!page || offset + 20 >= page.total} onClick={() => setOffset(offset + 20)}>Next</button></div>
+    <JobDrawer job={selected ?? null} timeline={drawerTimeline} loadingTimeline={loadingTimeline}
+      webhookEnabled={status.webhook_enabled} onClose={closeJob}
+      onSendAgain={prefill => { closeJob(); onOpenSend(prefill) }} />
+  </section>
+}
+
+function WhatsAppConnections({ api, status }: { api: Api; status: Status }) {
+  const [open, show] = useState(false)
+  const [busy, wait] = useState(false)
+  const [result, setResult] = useState<{status: string; qr?: string}>()
+  const [error, setError] = useState('')
+  async function action(name: string) {
+    wait(true)
+    setError('')
+    setResult(undefined)
+    try { setResult(await api(`/api/v1/connections/openwa/${name}`, 'POST')) }
+    catch (e) { setError(e instanceof Error ? e.message : 'Request failed') }
+    finally { wait(false) }
+  }
+  if (!status.providers.meta && !status.providers.openwa) return status.scope === 'admin' && status.services.whatsapp
+    ? <section className="panel"><h2>WhatsApp accounts</h2><p>No WhatsApp account connected.</p><p className="muted">WhatsApp sends through your paired phone&apos;s WhatsApp account, testing only — the phone opens WhatsApp and presses Send. No delivery or read receipts.</p></section> : null
+  return <section className="panel"><h2>WhatsApp accounts</h2>
+    {status.providers.meta && <p className="muted small">WhatsApp Cloud API is also configured on this gateway. The paired-phone route is the primary route — send from the Send page.</p>}
+    {status.providers.openwa && <p>Linked testing account {status.scope === 'admin' &&
+      <button className="secondary" onClick={() => { show(true); void action('status') }}>Manage</button>}</p>}
+    {open && <PortalDialog title="Linked WhatsApp account" busy={busy} onClose={() => { show(false); setResult(undefined) }}>
+      <p role="status">{busy ? 'Contacting engine…' : result?.status}</p>{error && <p role="alert">{error}</p>}
+      {result?.qr && <img src={result.qr} alt="Scan with WhatsApp Linked devices" width="240" />}
+      <div className="row">{[['start','Connect or reconnect'],['qr','Show QR'],['status','Refresh'],['logout','Log out']].map(([id,text]) =>
+        <button disabled={busy} key={id} onClick={() => void action(id)}>{text}</button>)}</div>
+    </PortalDialog>}</section>
 }
 
 function PortalDialog({ title, children, onClose, busy = false }: {
@@ -1219,9 +1615,9 @@ function PortalDialog({ title, children, onClose, busy = false }: {
   </dialog>
 }
 
-function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhone, lockedDevice, composeOnOpen = false, onViewAll }: {
+function ChannelPage({ channel, status, api, retries, paired, phones, lockedDevice, composeOnOpen = false, onViewAll }: {
   channel: Channel; status: Status; api: Api; retries: Retries; paired: boolean; phones: PhoneInfo[]
-  onPairPhone: () => void; lockedDevice?: string; composeOnOpen?: boolean; onViewAll: () => void
+  lockedDevice?: string; composeOnOpen?: boolean; onViewAll: () => void
 }) {
   const isVoice = channel === 'voice'
   const isMessage = channel === 'sms' || channel === 'whatsapp'
@@ -1229,23 +1625,39 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
   const isWhatsApp = channel === 'whatsapp'
   const webReady = isVoice && Boolean(status.providers.web)
   const bluetoothReady = isVoice && Boolean(status.providers.bluetooth) && !lockedDevice && !status.key_device
+  const simSipReady = isVoice && Boolean(status.capabilities.dev_sim_voice) && !lockedDevice && !status.key_device
   const phoneOnly = lockedDevice
   const targetDevice = lockedDevice || status.key_device
   const eligiblePhones = phones.filter(phone =>
     status.services[channel] && phone.channels[channel] && (!targetDevice || phone.id === targetDevice))
   const hasPhoneRoute = eligiblePhones.length > 0
   const webInviteReady = status.capabilities.web_invite && status.services.sms && phones.some(phone => phone.channels.sms)
-  const defaultRoute: RouteProvider = phoneOnly || hasPhoneRoute ? 'handset'
+  // Space Build v5, app-only model: the primary routes are App (SIM) and
+  // Simulator (test mode). Meta / OpenWA / Bluetooth / SIP / web / Android
+  // Local Server stay available as secondary routes when configured, but
+  // they are never the default while a phone route exists.
+  const defaultRoute: RouteProvider = phoneOnly ? 'handset' : hasPhoneRoute ? 'handset'
+    : isWhatsApp && !targetDevice && status.providers.meta ? 'meta'
+    : isWhatsApp && !targetDevice && status.providers.openwa ? 'openwa'
     : bluetoothReady ? 'bluetooth' : webReady ? 'web' : isSms && status.providers.android ? 'android' : 'handset'
-  const [mode, setMode] = useState<SendMode>('test')
-  const [route, setRoute] = useState<RouteProvider>(defaultRoute)
+  const bridgeLink = simSipReady && location.hash === simBridgeHash && !composeOnOpen
+  const [bridgeForm, setBridgeForm] = useState(bridgeLink)
+  const [bridgeCheck, setBridgeCheck] = useState<{
+    available: boolean; message: string;
+    voice_readiness?: {ready: boolean; checks: {id: string; label: string; ok: boolean; detail: string}[]};
+  } | null>(null)
+  const [mode, setMode] = useState<SendMode>(bridgeLink || hasPhoneRoute ? 'live' : 'test')
+  const [route, setRoute] = useState<RouteProvider>(bridgeLink ? 'sim_sip' : defaultRoute)
   const [phoneChoice, setPhoneChoice] = useState('')
   // Phone names come from the workspace's phone list; a phone that was removed keeps its id on old jobs.
   const phoneName = (id: string) => phones.find(item => item.id === id)?.name ?? 'Removed phone'
   const [recipient, setRecipient] = useState('')
   const [body, setBody] = useState('')
+  const [imageId, setImageId] = useState('')
+  const [attachment, setAttachment] = useState<File>()
   const [sim, setSim] = useState('')
   const [webAgent, setWebAgent] = useState('')
+  const [simAgent, setSimAgent] = useState('welcome')
   const [invite, setInvite] = useState(false)
   const [recordConsent, setRecordConsent] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -1259,12 +1671,26 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
   const [total, setTotal] = useState<number>()
   const [loading, setLoading] = useState(true)
   const [listError, setListError] = useState('')
-  const [ttl, setTtl] = useState(isMessage ? 300 : 60)
+  const [ttl, setTtl] = useState(isMessage ? 300 : 600)
   const [readingInbox, setReadingInbox] = useState(false)
   const [error, setError] = useState('')
   const [info, setInfo] = useState('')
   const [busy, setBusy] = useState(false)
-  const [showCompose, setShowCompose] = useState(composeOnOpen)
+  const [showCompose, setShowCompose] = useState(composeOnOpen || bridgeLink)
+  // ConfirmDialog (replaces window.confirm) for live sends / ending calls.
+  // askConfirm resolves when the user picks an answer in the dialog.
+  const [confirmSend, setConfirmSend] = useState<{ text: string; confirm: string; consequences: string[] } | null>(null)
+  const confirmResolve = useRef<((ok: boolean) => void) | null>(null)
+  const askConfirm = (text: string, confirm: string, consequences: string[]) => new Promise<boolean>(resolve => {
+    confirmResolve.current = resolve
+    setConfirmSend({ text, confirm, consequences })
+  })
+  const settleConfirm = (ok: boolean) => {
+    const resolve = confirmResolve.current
+    confirmResolve.current = null
+    setConfirmSend(null)
+    resolve?.(ok)
+  }
   const [showFilters, setShowFilters] = useState(false)
   const [showInbox, setShowInbox] = useState(false)
   const inboxRequest = useRef(0)
@@ -1289,13 +1715,17 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
       return [{ value: 'handset' as RouteProvider, label: 'This phone' }]
     }
     const routes: { value: RouteProvider; label: string }[] = []
+    const cloud = Boolean(status.platform_cloud)
+    // App (SIM) first — it is the primary route. The rest are secondary.
+    if (hasPhoneRoute) routes.push({ value: 'handset', label: isWhatsApp ? 'Paired phone · WhatsApp account (testing)' : 'Handset · your SIM' })
+    if (isWhatsApp && !status.key_device && status.providers.meta) routes.push({ value: 'meta', label: 'WhatsApp Cloud API' })
+    if (isWhatsApp && !status.key_device && status.providers.openwa) routes.push({ value: 'openwa', label: 'Linked testing account' })
+    if (simSipReady) routes.push({ value: 'sim_sip', label: 'Testing · HTTPPhone SIP dialer (sim_sip)' })
     if (bluetoothReady) routes.push({ value: 'bluetooth', label: 'SIM + AI · Bluetooth phone' })
     if (webReady) routes.push({ value: 'web', label: 'Web call · talk in a browser' })
-    const cloud = Boolean(status.platform_cloud)
-    if (hasPhoneRoute) routes.push({ value: 'handset', label: isWhatsApp ? 'Paired phone · WhatsApp account (testing)' : 'Handset · your SIM' })
     if (isSms && status.providers.android) routes.push({ value: 'android', label: routeProviderLabel('android', cloud) })
     return routes.length ? routes : [{ value: 'handset' as RouteProvider, label: 'Handset · your SIM' }]
-  }, [phoneOnly, hasPhoneRoute, status, isSms, isWhatsApp, webReady, bluetoothReady])
+  }, [phoneOnly, hasPhoneRoute, status, isSms, isWhatsApp, webReady, bluetoothReady, simSipReady])
 
   useEffect(() => {
     if (composeOnOpen) {
@@ -1304,7 +1734,14 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
     }
   }, [composeOnOpen])
 
-  const effectiveProvider = mode === 'test' ? 'simulator' : route
+  useEffect(() => {
+    if (!simSipReady) {
+      if (route === 'sim_sip') setRoute(hasPhoneRoute ? 'handset' : defaultRoute)
+      if (bridgeForm) setBridgeForm(false)
+    }
+  }, [simSipReady, route, hasPhoneRoute, defaultRoute, bridgeForm])
+
+  const effectiveProvider = route
   const pinnedPhone = effectiveProvider === 'handset'
     ? (targetDevice || phoneChoice || (eligiblePhones.length === 1 ? eligiblePhones[0].id : undefined))
     : undefined
@@ -1317,10 +1754,11 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
     !pinnedPhone ? 'Choose which phone should send this request.' :
     !selectedPhone ? 'This phone is unavailable for this channel. Choose an enabled phone.' : ''
 
-  const unavailableRoute = mode === 'live' && !altRoutes.some(option => option.value === route)
+  const unavailableRoute = !altRoutes.some(option => option.value === route)
   const routeIssue = unavailableRoute ? 'The selected route is unavailable. Choose another route to continue.' : handsetIssue
+  const needsConsent = status.scope === 'admin' && (effectiveProvider !== 'web' || invite)
 
-  const apiProviderFilter = filters.provider === 'test' ? 'simulator' : filters.provider
+  const apiProviderFilter = filters.provider
 
   const refresh = useCallback(async () => {
     const id = ++listRequest.current
@@ -1405,7 +1843,7 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
   }, [api, path, filters.status])
 
   const isActiveJob = (job: Job) => pollingStates.has(job.status) &&
-    !(job.status === 'sent' && ((job.channel === 'whatsapp' && ['handset', 'handset_whatsapp'].includes(job.provider)) || job.provider === 'simulator'))
+    !(job.status === 'sent' && job.channel === 'whatsapp' && ['handset', 'handset_whatsapp'].includes(job.provider))
   const activeTimeline = timeline && isActiveJob(timeline) ? timeline.id : undefined
   const polling = !showInbox && offset === 0 && jobs.some(job => isActiveJob(job) && (filters.status || job.id !== activeTimeline))
   useEffect(() => {
@@ -1446,15 +1884,16 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
     }
   }, [polling, activeTimeline, refresh, select])
 
+  const needsBridgeCheck = effectiveProvider === 'sim_sip' && mode === 'live'
   const liveBlocked = mode === 'live' && (
-    Boolean(routeIssue)
+    (needsBridgeCheck && !bridgeCheck?.available) || Boolean(routeIssue)
     || (effectiveProvider === 'handset' && !selectedPhone)
   )
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy || liveBlocked) return
-    const deadline = Number.isFinite(ttl) ? ttl : (isMessage ? 300 : 60)
+    const deadline = Number.isFinite(ttl) ? ttl : (isMessage ? 300 : 600)
     const maxDeadline = isMessage ? 86400 : 300
     if (deadline < 30 || deadline > maxDeadline) {
       setError(`Dispatch deadline must be between 30 and ${maxDeadline} seconds.`)
@@ -1462,22 +1901,41 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
     }
     if (!Number.isFinite(ttl)) setTtl(deadline)
     const provider = effectiveProvider
+    let media: {id?: string; mimetype?: string; base64?: string} | undefined
+    if (provider === 'meta' && imageId.trim()) media = {id: imageId.trim()}
+    if (provider === 'openwa' && attachment) {
+      if (attachment.size > 49152 || !['image/png', 'image/jpeg'].includes(attachment.type)) {
+        setError('Choose a PNG or JPEG up to 48 KiB.')
+        return
+      }
+      try {
+        const data = new Uint8Array(await attachment.arrayBuffer())
+        media = {mimetype: attachment.type, base64: btoa(Array.from(data, b => String.fromCharCode(b)).join(''))}
+      } catch { setError('Could not read the image. Choose it again.'); return }
+    }
     const payload = isMessage ? {
+      ...(media ? {media} : {}),
       channel, provider, recipient: recipient.trim(), text: body.trim(), ttl: deadline,
       sim_slot: isSms && mode === 'live' && ['android', 'handset'].includes(provider) && sim ? Number(sim) : null,
       device: pinnedPhone,
     } :
       provider === 'web'
         ? { provider, recipient: recipient.trim(), ttl: deadline, agent: webAgent, invite: invite && webInviteReady }
+        : provider === 'sim_sip'
+          ? { provider, recipient: recipient.trim(), ttl: deadline, agent: simAgent }
         : { provider, recipient: recipient.trim(), ttl: deadline, device: pinnedPhone }
     const fingerprint = JSON.stringify([channel, payload])
     const previous = retries.get(fingerprint)
-    if (!previous && mode === 'live' && !window.confirm(
+    if (!previous && !(await askConfirm(
       provider === 'web' ? `Create a web call for ${payload.recipient}?`
-        : isWhatsApp && provider === 'handset' ? `Send a WhatsApp from the paired phone to ${payload.recipient}? (testing only)`
-        : isWhatsApp ? `Send a WhatsApp template message to ${payload.recipient}?`
-        : `${isSms ? 'Send a live SMS to' : 'Place a live call to'} ${payload.recipient}?`
-    )) return
+        : isWhatsApp && provider === 'handset' ? `Send a WhatsApp to ${payload.recipient} from the paired phone?`
+        : isWhatsApp ? `Send a WhatsApp message to ${payload.recipient}?`
+        : `${isSms ? 'Send a live SMS to' : 'Place a live call to'} ${payload.recipient}?`,
+      isVoice ? 'Place call' : 'Send',
+      [isWhatsApp && provider === 'handset'
+        ? 'Testing route: the phone sends through WhatsApp (not the SIM). Unlock the phone if prompted.'
+        : 'This sends for real — carrier charges may apply.'],
+    ))) return
     setBusy(true)
     setError('')
     setInfo('')
@@ -1485,7 +1943,7 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
       const key = previous ?? Array.from(crypto.getRandomValues(new Uint8Array(18)),
         byte => byte.toString(16).padStart(2, '0')).join('')
       retries.set(fingerprint, key)
-      if (mode === 'live' && status.scope === 'admin' && recordConsent && (provider !== 'web' || invite)) {
+      if (needsConsent && recordConsent) {
         await api('/v1/consent', 'PUT', {
           recipient: payload.recipient, channel, evidence: 'Recorded in portal before send',
         })
@@ -1496,6 +1954,8 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
       setRecordConsent(false)
       setRecipient('')
       setBody('')
+      setAttachment(undefined)
+      setImageId('')
       setShowCompose(false)
       if (offset) setOffset(0)
       else await refresh()
@@ -1511,7 +1971,8 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
   }
 
   async function action(endpoint: string) {
-    if (endpoint.endsWith('/end') && !window.confirm('End this live call?')) return
+    if (endpoint.endsWith('/end') && !(await askConfirm('End this live call?', 'End call',
+      ['The call ends immediately for both sides.', 'The job history stays in Activity.']))) return
     setBusy(true)
     setError('')
     try {
@@ -1531,7 +1992,28 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
   const hasNext = jobs.length > pageSize
   const canCompose = ['admin', 'dispatch'].includes(status.scope) && status.services[channel] &&
     (!phoneOnly || hasPhoneRoute)
+  const [checkAttempt, setCheckAttempt] = useState(0)
+  useEffect(() => {
+    setBridgeCheck(null)
+    if (!needsBridgeCheck || !showCompose || !simSipReady || !canCompose) return
+    let current = true
+    api<{available: boolean; message: string; voice_readiness?: {ready: boolean; checks: {id: string; label: string; ok: boolean; detail: string}[]}}>('/v1/sim-bridge')
+      .then(value => { if (current) setBridgeCheck(value) })
+      .catch(err => { if (current) setBridgeCheck({available: false, message: message(err)}) })
+    return () => { current = false }
+  }, [needsBridgeCheck, showCompose, simSipReady, canCompose, checkAttempt, api])
+  function openBridge() {
+    setBridgeForm(true)
+    setBridgeCheck(null)
+    setMode('live')
+    setRoute('sim_sip')
+    setSimAgent('welcome')
+    setRecordConsent(false)
+    setError('')
+    setShowCompose(true)
+  }
   function openCompose() {
+    setBridgeForm(false)
     setMode((phoneOnly || hasPhoneRoute || defaultRoute !== 'handset') ? 'live' : 'test')
     setRoute(defaultRoute)
     setPhoneChoice('')
@@ -1540,6 +2022,7 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
   }
   const canOpenWebCall = canCompose && webReady && !phoneOnly && !status.key_device
   function openWebCall() {
+    setBridgeForm(false)
     setMode('live')
     setRoute('web')
     setWebAgent('')
@@ -1582,17 +2065,34 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
           <h2>{lockedDevice ? `Using ${phoneName(lockedDevice)}` : isSms ? 'Text messages' : isVoice ? 'Voice' : 'WhatsApp messages'}</h2>
           <p>{!status.services[channel] ? 'Sending is paused in Settings.' : lockedDevice
             ? 'This activity and new requests are tied to this phone.'
-            : canOpenWebCall ? 'Talk through a browser link, or dial a phone number using a configured route.'
-            : canCompose ? 'Choose a recipient and where to send from.' : 'Review activity and delivery details.'}</p>
+            : isVoice && hasPhoneRoute ? 'Calls queue to the HTTPPhone app — audio stays on the phone.'
+            : canCompose ? 'Choose a recipient and queue from the portal; the app executes on the SIM.' : 'Review activity and delivery details.'}</p>
         </div>
       </div>
       <div className="row">
         {lockedDevice && <button type="button" className="text-button" onClick={onViewAll}>View all activity</button>}
-        {canOpenWebCall && <button type="button" className="secondary" onClick={openWebCall}>Create web call</button>}
+        {canOpenWebCall && isVoice && <button type="button" className="text-button" onClick={openWebCall}>Web agent link (optional)</button>}
         {canCompose && <button type="button" onClick={openCompose}><Icon as={icons.send} size={16} />{sendLabel}</button>}
       </div>
     </section>
-    {isWhatsApp && <section className="panel whatsapp-phone-help" aria-label="Paired phone requirements">
+    {isVoice && !lockedDevice && simSipReady ? <VoiceTestRoutes
+      status={status}
+      simSipReady={simSipReady}
+      hasPhoneRoute={hasPhoneRoute}
+      onSimApiCall={openBridge}
+      onHandsetCall={() => {
+        setRoute('handset')
+        setMode('live')
+        openCompose()
+      }}
+    /> : null}
+    {isVoice && !simSipReady && location.hash === simBridgeHash && <Notice>The SIM bridge is unavailable for this workspace or key.</Notice>}
+    {isWhatsApp && <section className="panel" aria-label="WhatsApp via app">
+      <div className="row spaced"><h2>Via App (Handset)</h2><span className="muted small">{phones.filter(phone => phone.online).length} phones online</span></div>
+      <p className="muted small" style={{ marginTop: 6 }}>API: <code>POST /v1/whatsapp/send</code>, <code>provider: &quot;handset&quot;</code>.</p>
+      <p className="muted small">Live sends need consent for that number. Record it once in Send — same check for SMS &amp; WhatsApp.</p>
+    </section>}
+    {isWhatsApp && hasPhoneRoute && !status.providers.meta && !status.providers.openwa && <section className="panel whatsapp-phone-help" aria-label="Paired phone requirements">
       <WhatsAppPhoneRequirements />
       <details>
         <summary>First test and troubleshooting</summary>
@@ -1654,6 +2154,7 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
             <option value="test">Test</option>
             {webReady && <option value="web">Web call</option>}
             {bluetoothReady && <option value="bluetooth">SIM + AI (Bluetooth)</option>}
+            {simSipReady && <option value="sim_sip">Dev voice (SIM + API)</option>}
             {paired && <option value="handset">Paired phone</option>}
             {isSms && status.providers.android && <option value="android">Android Local Server</option>}
           </select></label>}
@@ -1689,23 +2190,22 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
               </thead>
               <tbody>
                 {pageRows.map(job => {
-                  const from = job.provider === 'simulator' ? 'Test'
-                    : job.phone ? (phones.length > 1 && !visiblePhone || !phones.some(phone => phone.id === job.phone) ? phoneName(job.phone) : 'Paired phone')
-                      : job.provider === 'handset' ? 'Unassigned'
-                      : routeProviderLabel(job.provider, Boolean(status.platform_cloud))
+                  const from = job.phone ? (phones.length > 1 && !visiblePhone || !phones.some(phone => phone.id === job.phone) ? phoneName(job.phone) : 'Paired phone')
+                    : job.provider === 'handset' ? 'Unassigned'
+                    : routeProviderLabel(job.provider, Boolean(status.platform_cloud))
                   const assigned = job.phone && job.phone_claimed === false
                   return <tr key={job.id} className={timeline?.id === job.id ? 'is-selected' : undefined}
                     onClick={() => void select(job.id)}>
-                    <td><button type="button" className="text-button activity-recipient"
+                    <td data-label="Recipient"><button type="button" className="text-button activity-recipient"
                       onClick={event => { event.stopPropagation(); void select(job.id) }}>{job.recipient}</button>
                       <span className="activity-source activity-source-mobile">{from}{assigned && ' · assigned'}</span>
                     </td>
-                    {isMessage && <td className="message-cell activity-message-column" title={job.text || undefined}>
+                    {isMessage && <td data-label="Message" className="message-cell activity-message-column" title={job.text || undefined}>
                       {job.text || <span className="muted">—</span>}
                     </td>}
-                    <td className="activity-phone-column">{from}{assigned && <span className="activity-source">Assigned</span>}</td>
-                    <td><State value={job.status === 'queued' && job.connection_retries ? 'waiting for phone' : job.status} /></td>
-                    <td>{date(job.created)}</td>
+                    <td data-label={phones.length > 1 && !visiblePhone ? 'Phone or route' : 'Route'} className="activity-phone-column">{from}{assigned && <span className="activity-source">Assigned</span>}</td>
+                    <td data-label="Status"><StatusPill value={job.status === 'queued' && job.connection_retries ? 'waiting for phone' : job.status} /></td>
+                    <td data-label="Time">{date(job.created)}</td>
                   </tr>
                 })}
               </tbody>
@@ -1721,7 +2221,7 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
       {timeline && <PortalDialog title={isVoice ? 'Call details' : 'Message details'} onClose={closeTimeline}>
         {error && <Notice error>{error}</Notice>}
         <div className="row detail-status">
-          <State value={timeline.status === 'queued' && timeline.connection_retries ? 'waiting for phone' : timeline.status} />
+          <State provider={timeline.provider} value={timeline.status === 'queued' && timeline.connection_retries ? 'waiting for phone' : timeline.status} />
           <span className="muted">{date(timeline.created)}</span>
         </div>
         <dl className="detail-facts">
@@ -1735,11 +2235,14 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
           <strong>{label(timeline.status)}</strong>
           {[...timeline.events].reverse().find(event => event.status === timeline.status)?.detail ?? 'No reason was reported.'}
         </p>}
+        {timeline.channel === 'sms' && timeline.provider === 'handset' && timeline.status === 'failed' &&
+          timeline.events.some(event => event.detail === 'Android reported a send, dial, or delivery failure') &&
+          <p className="muted">Check the selected SIM’s outgoing SMS balance and service before sending again.</p>}
         {timeline.channel === 'whatsapp' && timeline.provider === 'handset' && timeline.status === 'failed' &&
           timeline.events.some(event => event.status === 'failed' && event.detail.includes('did not confirm')) &&
-          <Notice info>Open the chat in WhatsApp on the sending phone and look for this message before retrying. It may already be in the chat.</Notice>}
+          <Notice info>Check the chat on the sending phone before retrying — it may already be there.</Notice>}
         {timeline.channel === 'whatsapp' && timeline.provider === 'handset' && timeline.status === 'queued' &&
-          <Notice info>The job can stay queued until the sending phone is ready or the deadline passes. Wake and unlock the phone, open WhatsApp, and clear any app lock prompt. Check that the gateway and HTTPPhone Accessibility service are running.</Notice>}
+          <Notice info>{handsetWhatsAppQueuedHint(phones, timeline.phone || undefined)}</Notice>}
         {timeline.provider === 'web' && timeline.join_url && <div className="message-box" role="group" aria-label="Web call link">
           <h3>Join link</h3>
           <p className="muted">One-time link. Whoever opens it talks to the voice agent; it stops working once used or after it expires.</p>
@@ -1760,13 +2263,15 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
           <h3>{isMessage ? 'Message' : 'Spoken text'}</h3>
           {timeline.text
             ? <p className="message-text">{timeline.text}</p>
-            : <p className="muted">{isMessage ? 'Not stored for this request: it was cleared after the retention period, or the code is never kept (OTP).' : 'No spoken text for this call.'}</p>}
+            : <p className="muted">{isMessage ? 'Not stored: cleared after retention, or never kept (OTP).' : 'No spoken text for this call.'}</p>}
         </div>}
+        {['bluetooth', 'sim_sip', 'handset'].includes(timeline.provider) && timeline.status === 'answered' &&
+          <p className="muted">Call audio is on the paired HTTPPhone app — the portal does not play microphone or speaker streams.</p>}
         <details className="timeline-events">
           <summary>Event history</summary>
           <ol className="events">{timeline.events.map(event => <li key={event.id}>
             <time>{date(event.created)}</time>
-            <strong>{label(event.status)}</strong>
+            <strong>{statusText(event.status, timeline.provider)}</strong>
             <span>{event.detail}</span>
           </li>)}</ol>
           <p className="muted">Request ID <code>{timeline.id}</code></p>
@@ -1797,24 +2302,26 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
         loading={readingInbox} onOffset={setInboxOffset} onPageSize={changePageSize} />}
     </section>}
 
-    {showCompose && canCompose && <PortalDialog title={isWhatsApp ? 'New WhatsApp message' : isSms ? 'New SMS' : effectiveProvider === 'web' ? 'New web call' : 'New call'}
+    {showCompose && canCompose && <PortalDialog title={bridgeForm ? 'Dev voice (SIM + API)' : isWhatsApp ? 'New WhatsApp message' : isSms ? 'New SMS' : effectiveProvider === 'web' ? 'New web call' : 'New call'}
       onClose={() => { if (!busy) setShowCompose(false) }} busy={busy}>
         {error && <Notice error>{error}</Notice>}
         <form onSubmit={submit}>
-          {!phoneOnly && <fieldset className="mode-fieldset">
-            <legend className="metric-label">Mode</legend>
-            <div className="seg" role="radiogroup" aria-label="Delivery mode">
-              <label><input type="radio" name="mode" checked={mode === 'live'}
-                onChange={() => setMode('live')} /> Live</label>
-              <label><input type="radio" name="mode" checked={mode === 'test'}
-                onChange={() => setMode('test')} /> Test</label>
-            </div>
-          </fieldset>}
-          {mode === 'test' && <p className="muted">Test mode runs locally — no carrier traffic.</p>}
-          {!!routeIssue && <Notice>{routeIssue}
-            {!paired && effectiveProvider === 'handset' && <button type="button" className="text-button" onClick={onPairPhone}>Connect phone</button>}
-          </Notice>}
-          {mode === 'live' && (altRoutes.length > 1 || unavailableRoute) && <label>Route<select value={unavailableRoute ? '' : route}
+          {needsBridgeCheck && <p role="status">{bridgeCheck?.message ?? 'Checking phone registration…'}{' '}
+            {bridgeCheck && !bridgeCheck.available && <>
+              <button type="button" className="text-button" onClick={() => {
+                setBridgeCheck(null); setCheckAttempt(value => value + 1)
+              }}>Check again</button>
+              {' · '}On the phone tap <strong>Enable voice</strong> in HTTPPhone setup, then check again.
+              {bridgeCheck.voice_readiness?.checks?.filter(row => !row.ok).slice(0, 4).map(row => (
+                <span key={row.id} className="check-fail"> · {row.label}: {row.detail || 'not ready'}</span>
+              ))}
+            </>}</p>}
+          {!bridgeForm && route === 'handset' && <ProviderPicker
+            value="handset"
+            onChange={() => { setMode('live'); setRoute('handset') }}
+            statusLine={`${eligiblePhones.length} ${eligiblePhones.length === 1 ? 'phone' : 'phones'} available for ${channelName(channel)}`}
+          />}
+          {!bridgeForm && route !== 'handset' && (altRoutes.length > 1 || unavailableRoute) && <label>Route<select value={unavailableRoute ? '' : route}
             onChange={event => setRoute(event.target.value as RouteProvider)}>
             {unavailableRoute && <option value="" disabled>Choose an available route</option>}
             {altRoutes.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
@@ -1831,22 +2338,28 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
             {showPhonePicker ? null : <>Sending from <strong>{selectedPhone.name}</strong>. </>}
             {!selectedPhone.online && (selectedPhone.last_seen
               ? 'This phone is offline. Check its connection and gateway notification. The job waits until it reconnects or the deadline passes.'
-              : 'This phone is paired but hasn’t checked in yet. Open HTTPPhone on Android and tap Start gateway. The job waits until the phone connects or the deadline passes.')}
+              : 'Paired, but hasn’t checked in yet. Open HTTPPhone on Android and tap Start gateway.')}
           </p>}
           {isWhatsApp && effectiveProvider === 'handset' && mode === 'live' && <WhatsAppPhoneRequirements />}
           <label>{effectiveProvider === 'web' && !(invite && webInviteReady) ? 'Test or recipient number (not dialed)' : 'Recipient'}<input type="tel" placeholder="+12025550123" pattern={phonePattern} required
             value={recipient} onChange={event => setRecipient(event.target.value)} autoFocus /></label>
+          {effectiveProvider === 'meta' && <label>Uploaded image ID (optional)
+            <input value={imageId} onChange={e => setImageId(e.target.value)} pattern="[0-9]{1,64}" /></label>}
+          {effectiveProvider === 'openwa' && <label>Image (optional, 48 KiB maximum)
+            <input type="file" accept="image/png,image/jpeg" onChange={e => setAttachment(e.target.files?.[0])} /></label>}
           {isMessage && <label>Message
             <textarea maxLength={isWhatsApp && effectiveProvider === 'handset' ? 1000 : 1200}
               required value={body} onChange={event => setBody(event.target.value)} /></label>}
-          {mode === 'live' && status.scope === 'admin' && (effectiveProvider !== 'web' || invite) && <details className="compose-consent">
-            <summary>{recordConsent ? 'Recipient permission will be saved' : 'Recipient permission'}</summary>
-            <p className="muted">If your application already recorded permission through the API, send as usual.</p>
-            <label className="check"><input type="checkbox" checked={recordConsent}
-              onChange={event => setRecordConsent(event.target.checked)} />I have permission and want to save it for this recipient.</label>
-          </details>}
+          {isMessage && <p className="small muted" style={{ textAlign: 'right', marginTop: 4 }}>{body.length} characters · {body.length === 0 ? 0 : Math.ceil(body.length / 160)} segment(s)</p>}
+          {needsConsent && <div className={`consent-note${recordConsent ? ' recorded' : ''}`}>
+            <span><strong>{recordConsent ? 'Consent will be recorded' : 'Consent required'}</strong> for this recipient{recordConsent ? ' when you send.' : ' — tap Record consent before the first real send.'}</span>
+            <button type="button" className="secondary" aria-pressed={recordConsent}
+              onClick={() => setRecordConsent(value => !value)}>
+              {recordConsent ? 'Don’t record' : 'Record consent'}
+            </button>
+          </div>}
           {isVoice && mode === 'live' && effectiveProvider === 'web' && <>
-            <p className="muted">Open the one-time link on an Android phone or computer over HTTPS, allow the microphone, and talk. This is an internet voice session; no phone number rings.</p>
+            <p className="muted">Open the link over HTTPS, allow the microphone, and talk. No phone number rings.</p>
             {status.web_agents.length > 1 && <label>Voice agent<select value={webAgent} onChange={event => setWebAgent(event.target.value)}>
               <option value="">Default ({status.web_agents.includes('assistant') ? 'assistant' : 'echo'})</option>
               {status.web_agents.map(name => <option key={name} value={name}>{label(name)}</option>)}
@@ -1854,12 +2367,19 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
             {status.web_agents.length === 1 && <p className="muted">Agent: {status.web_agents[0]} · repeats what you say, no AI key needed.</p>}
             <label className="check"><input type="checkbox" checked={invite && webInviteReady} disabled={!webInviteReady}
               onChange={event => setInvite(event.target.checked)} /> Text the link to the recipient from the paired phone</label>
-            {!webInviteReady && <p className="muted">Texting the link needs SMS enabled on both the workspace and a paired phone, plus HTTPPHONE_PUBLIC_URL. You can still copy the link from the call detail.</p>}
+            {!webInviteReady && <p className="muted">Texting the link needs SMS on the workspace and a paired phone, plus HTTPPHONE_PUBLIC_URL.</p>}
           </>}
           {isVoice && mode === 'live' && effectiveProvider === 'bluetooth' &&
-            <p className="muted">The paired Bluetooth phone dials from its SIM. Your assigned AI4Calling agent speaks on the call. Use only an approved test number.</p>}
+            <p className="muted">The Bluetooth phone dials from its SIM. Your AI agent speaks. Use only an approved test number.</p>}
+          {effectiveProvider === 'sim_sip' && <label>Agent<select value={simAgent} onChange={event => setSimAgent(event.target.value)}>
+            {(status.sim_agents ?? status.web_agents).map(name => <option key={name} value={name}>
+              {name === 'echo' ? 'Echo audio test'
+                : name === 'welcome' || name === 'portal_support' ? 'Customer support welcome (portal)'
+                : label(name)}
+            </option>)}
+          </select></label>}
           {isVoice && mode === 'live' && effectiveProvider === 'handset' &&
-            <p className="muted">The paired phone dials using its SIM. It reports call status but does not send AI speech or relay the conversation.</p>}
+            <p className="muted">The phone dials from its SIM. It reports status only — no AI speech, no relay.</p>}
           <details>
             <summary>Sending options</summary>
             {isSms && mode === 'live' && ['android', 'handset'].includes(effectiveProvider) && <label>SIM slot<select value={sim}
@@ -1870,10 +2390,13 @@ function ChannelPage({ channel, status, api, retries, paired, phones, onPairPhon
               value={Number.isFinite(ttl) ? ttl : ''} onChange={event => setTtl(event.target.valueAsNumber)} /></label>
           </details>
           <button type="submit" disabled={busy || (isMessage && !body.trim()) || liveBlocked}>
-            <Icon as={icons.send} size={16} />{busy ? 'Submitting…' : mode === 'test' ? 'Run test' : effectiveProvider === 'web' ? 'Create link' : sendLabel}
+            <Icon as={icons.send} size={16} />{busy ? 'Submitting…' : mode === 'test' ? `Queue test ${isVoice ? 'call' : channelName(channel)}` : effectiveProvider === 'web' ? 'Create link' : sendLabel}
           </button>
         </form>
     </PortalDialog>}
+    <ConfirmDialog open={confirmSend !== null} title={confirmSend?.text ?? ''}
+      consequences={confirmSend?.consequences ?? []} confirmLabel={confirmSend?.confirm ?? 'Confirm'}
+      cancelLabel="Cancel" onConfirm={() => settleConfirm(true)} onCancel={() => settleConfirm(false)} />
   </>
 }
 
@@ -1891,6 +2414,8 @@ function Webhooks({ api, status, phones, updated }: {
   const [deviceEdits, setDeviceEdits] = useState<Record<string, { url: string; secret: string; enabled: boolean }>>({})
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState({ text: '', error: false })
+  const [confirmClear, setConfirmClear] = useState(false)
+  const [confirmDeviceWebhook, setConfirmDeviceWebhook] = useState<string | null>(null)
   const refresh = useCallback(async () => {
     const next = await api<WebhookConfig>('/v1/webhooks')
     setConfig(next)
@@ -1926,7 +2451,6 @@ function Webhooks({ api, status, phones, updated }: {
     }
   }
   async function clear() {
-    if (!window.confirm('Remove the workspace webhook URL?')) return
     setBusy(true)
     setResult({ text: '', error: false })
     try {
@@ -1939,30 +2463,40 @@ function Webhooks({ api, status, phones, updated }: {
       setBusy(false)
     }
   }
+  async function removeDeviceWebhook(device: string) {
+    setBusy(true)
+    setResult({ text: '', error: false })
+    try {
+      await api(`/v1/handset/${device}/webhook`, 'DELETE')
+      await refresh()
+      const name = config?.devices.find(row => row.device === device)?.name ?? device
+      setResult({ text: `Webhook removed for ${name}.`, error: false })
+    } catch (err) {
+      setResult({ text: message(err), error: true })
+    } finally {
+      setBusy(false)
+    }
+  }
   return <>
     {result.text && <Notice error={result.error}>{result.text}</Notice>}
     <div className="setup-grid">
       <Panel title="What is this for?" className="guide-panel">
         <p>
-          A webhook is how HTTPPhone <strong>tells your app what happened</strong> after you send.
-          For example: “message delivered”, “call answered”, or “SMS received from a customer”.
-          Without it, your app has to keep asking “is it done yet?”.
+          A webhook tells your app what happened after you send — delivered, answered, received.
         </p>
         <ol className="setup-steps">
           <li>
-            <strong>Webhook URL</strong> = an address <em>in your app</em> that HTTPPhone can reach over the internet.
-            Example: <code>https://myapp.com/api/connect-events</code>. It must be HTTPS and must accept <code>POST</code>.
+            <strong>Webhook URL</strong> = an address <em>in your app</em>, reachable over the internet.
+            Example: <code>https://myapp.com/api/connect-events</code>. Must be HTTPS and accept <code>POST</code>.
           </li>
           <li>
-            <strong>Signing secret</strong> = a password <em>you invent</em>. Store the same value in your app as
-            <code> HTTPPHONE_WEBHOOK_SECRET</code>. HTTPPhone uses it to sign each event, and your app checks that
-            signature so fake requests from strangers are rejected.
+            <strong>Signing secret</strong> = a password <em>you invent</em>. Store it in your app as
+            <code> HTTPPHONE_WEBHOOK_SECRET</code>. Your app checks the signature to reject fake requests.
           </li>
         </ol>
         <p className="muted">
-          Make a secret with <code>python3 -c "import secrets; print(secrets.token_urlsafe(32))"</code>. Keep it private and at least 32 characters.
+          Make one with <code>python3 -c "import secrets; print(secrets.token_urlsafe(32))"</code>. Keep it private, at least 32 characters.
         </p>
-        <p className="muted">Skip this page if you only poll status with <code>GET /v1/activity/…</code>.</p>
       </Panel>
       <Panel title={phones.length > 1 ? 'Default webhook (all phones)' : 'Webhook'}>
         <div className="row spaced" style={{ marginBottom: '0.75rem' }}>
@@ -1972,7 +2506,7 @@ function Webhooks({ api, status, phones, updated }: {
         <form onSubmit={save}>
           <label>Your app’s webhook URL (HTTPS)<input type="url" required value={url} placeholder="https://myapp.com/api/connect-events"
             onChange={event => setUrl(event.target.value)} /></label>
-          <p className="muted scope-tip">Public HTTPS address of an endpoint in your app. Not <code>127.0.0.1</code> or a phone address.</p>
+          <p className="muted scope-tip">Public HTTPS address. Not <code>127.0.0.1</code> or a phone address.</p>
           <label>Signing secret (you create it)<input type="password" required minLength={32} maxLength={256} value={secret}
             placeholder="At least 32 characters — also set HTTPPHONE_WEBHOOK_SECRET in your app" onChange={event => setSecret(event.target.value)}
             autoComplete="new-password" /></label>
@@ -1981,7 +2515,7 @@ function Webhooks({ api, status, phones, updated }: {
             onChange={event => setEnabled(event.target.checked)} /> Deliver events</label>
           <div className="row">
             <button disabled={busy || !url.trim() || secret.trim().length < 32}>Save webhook</button>
-            {config?.source === 'workspace' && <button type="button" className="secondary" disabled={busy} onClick={() => void clear()}>Remove</button>}
+            {config?.source === 'workspace' && <button type="button" className="secondary" disabled={busy} onClick={() => setConfirmClear(true)}>Remove</button>}
           </div>
         </form>
       </Panel>
@@ -1989,7 +2523,7 @@ function Webhooks({ api, status, phones, updated }: {
     {phones.length > 1 && <section className="panel device-webhooks-panel" aria-labelledby="device-hooks-title">
       <h2 id="device-hooks-title">Per-phone webhooks</h2>
       <p className="muted">
-        Jobs and inbound SMS from a phone use its URL when set. Otherwise they use the default webhook above.
+        A phone uses its own URL when set, otherwise the default above.
       </p>
       <ul className="device-webhook-list">
         {(config?.devices ?? []).map(row => {
@@ -2045,21 +2579,24 @@ function Webhooks({ api, status, phones, updated }: {
                 }))} /> Deliver events</label>
               <div className="row">
                 <button type="submit" disabled={busy}>Save for {row.name}</button>
-                {row.configured && <button type="button" className="secondary" disabled={busy} onClick={() => {
-                  if (!window.confirm(`Remove the webhook for ${row.name}? Events will use the default URL.`)) return
-                  setBusy(true)
-                  void api(`/v1/handset/${row.device}/webhook`, 'DELETE')
-                    .then(() => refresh())
-                    .then(() => setResult({ text: `Webhook removed for ${row.name}.`, error: false }))
-                    .catch(err => setResult({ text: message(err), error: true }))
-                    .finally(() => setBusy(false))
-                }}>Use default</button>}
+                {row.configured && <button type="button" className="secondary" disabled={busy}
+                  onClick={() => setConfirmDeviceWebhook(row.device)}>Use default</button>}
               </div>
             </form>
           </li>
         })}
       </ul>
     </section>}
+    <ConfirmDialog open={confirmClear} title="Remove the workspace webhook URL?"
+      consequences={['Job events stop being delivered to your endpoint.', 'Per-phone webhooks, if set, keep working.']}
+      confirmLabel="Remove webhook" cancelLabel="Keep webhook" busy={busy}
+      onConfirm={() => { setConfirmClear(false); void clear() }} onCancel={() => setConfirmClear(false)} />
+    <ConfirmDialog open={confirmDeviceWebhook !== null}
+      title={`Remove the webhook for ${config?.devices.find(row => row.device === confirmDeviceWebhook)?.name ?? 'this phone'}?`}
+      consequences={['Events for this phone will use the default URL.']}
+      confirmLabel="Use default" cancelLabel="Keep webhook" busy={busy}
+      onConfirm={() => { const device = confirmDeviceWebhook; setConfirmDeviceWebhook(null); if (device) void removeDeviceWebhook(device) }}
+      onCancel={() => setConfirmDeviceWebhook(null)} />
   </>
 }
 
@@ -2139,24 +2676,31 @@ function Settings({ api, status, phoneCount, updated, openAdvanced, identity, si
     { page: 'Developers', title: 'Integration guide', text: 'Copy API examples for your app.', visible: true },
     { page: 'API keys', title: 'API keys', text: 'Manage access for your app and devices.', visible: true },
   ] as const
-  return <div className="workspace-settings">
-    <div className="settings-layout">
-      <form className="panel settings-panel" aria-labelledby="services-title" onSubmit={save}>
-        <div className="settings-head settings-channel-head">
+  const [section, setSection] = useState('Channels')
+  const sections = [
+    ['Channels', 'services-title'], ['Sending limits', 'workspace-rate-limit'],
+    ['Webhooks & API', 'settings-connections-title'],
+    ...(isAdmin ? [['Account & access', 'account-access'], ['Data retention', 'data-retention']] : []),
+  ]
+  return <div className="workspace-settings settings-dashboard">
+    <nav className="panel settings-index" aria-label="Workspace settings">{sections.map(([name, id]) =>
+      <button type="button" key={id} aria-current={name === section ? 'location' : undefined} onClick={() => {
+        setSection(name)
+        const target = document.getElementById(id)
+        if (target instanceof HTMLDetailsElement) target.open = true
+        target?.scrollIntoView({block:'center'})
+        target?.focus({preventScroll:true})
+      }}>{name}</button>)}</nav>
+    <div className="settings-body">
+    <div className="settings-card-grid">
+      <form className="workspace-options" aria-labelledby="services-title" onSubmit={save}>
+        <section className="panel channel-card"><div className="settings-head settings-channel-head">
           <div>
-            <h2 id="services-title">Workspace channels</h2>
-            <p className="muted">Pausing a channel hides its tab and blocks new requests. History stays available.</p>
+            <h2 tabIndex={-1} id="services-title">Workspace channels</h2>
+            <p className="muted">Choose which channels your connected phones can use.</p>
           </div>
           <span className="settings-count">{activeCount} of 3 active</span>
         </div>
-        {isAdmin && <div className="row">
-          <button type="button" className="secondary" disabled={busy} onClick={() => {
-            setChannelDraft({ sms: true, voice: false, whatsapp: false }); setResult(undefined)
-          }}>SMS only</button>
-          <button type="button" className="secondary" disabled={busy} onClick={() => {
-            setChannelDraft({ sms: false, voice: true, whatsapp: false }); setResult(undefined)
-          }}>Calls only</button>
-        </div>}
         <div className="service-list">
           {services.map(item => {
             const enabled = choices[item.key]
@@ -2184,7 +2728,8 @@ function Settings({ api, status, phoneCount, updated, openAdvanced, identity, si
             </label>
           })}
         </div>
-        <div className="settings-limit-block">
+        </section>
+        <div className="panel limit-card">
           <div className="limit-row">
             <span className="tool-tile"><Icon as={icons.gauge} /></span>
             <div className="service-copy">
@@ -2209,7 +2754,7 @@ function Settings({ api, status, phoneCount, updated, openAdvanced, identity, si
             {!limitValid && <span className="limit-error" role="alert">Enter a whole number from 1 to {status.limit_max}.</span>}
           </div>
         </div>
-        <div className="settings-foot">
+        {(dirty || busy || result) && <div className="settings-foot">
           <div className="settings-feedback">
             {result ? <Notice error={result.error}>{result.text}</Notice> : <span role="status" className={dirty ? 'unsaved' : 'muted'}>
               {!isAdmin ? 'Read only. Admin access is required to make changes.'
@@ -2221,15 +2766,38 @@ function Settings({ api, status, phoneCount, updated, openAdvanced, identity, si
             <button type="submit" disabled={busy || !dirty || !limitValid}>
               <Icon as={icons.check} size={16} />Save settings</button>
           </div>}
-        </div>
+        </div>}
       </form>
 
       <section className="panel settings-panel settings-connections" aria-labelledby="settings-connections-title">
         <div className="settings-head">
-          <h2 id="settings-connections-title">Connections</h2>
-          <p className="muted">{phoneCount ? "Manage delivery routes or change services for one phone." : "Manage devices and delivery routes."}</p>
+          <h2 tabIndex={-1} id="settings-connections-title">Webhooks &amp; API</h2>
+          {isAdmin && <button className="secondary" onClick={() => openAdvanced('API keys')}>API keys</button>}
         </div>
-        <div className="settings-connection-list">
+        <p className="muted">Integrate with your applications.</p>
+        {isAdmin && <button className="secondary" onClick={() => openAdvanced('Webhooks')}>Webhooks</button>}
+      </section>
+    </div>
+
+    {isAdmin && <section id="data-retention" tabIndex={-1} className="panel" aria-label="Data retention">
+        <h2>Data retention</h2>
+        <dl className="kv" style={{ marginTop: 10 }}>
+          <dt>Message text</dt><dd>30 days (<code>HTTPPHONE_MESSAGE_TEXT_DAYS</code>; 0 = clear as soon as a job finishes)</dd>
+          <dt>OTP codes</dt><dd>Never stored</dd>
+          <dt>Inbound messages</dt><dd>7 days</dd>
+          <dt>Activity records</dt><dd>30 days</dd>
+          <dt>Media URLs</dt><dd>1 hour</dd>
+        </dl>
+      </section>}
+    {isAdmin && <>
+      <details className="panel settings-disclosure">
+        <summary>
+          <span className="tool-tile"><Icon as={pageIcon('Developers')} /></span>
+          <span className="service-copy"><strong>Developer &amp; testing tools</strong>
+            <span className="muted">API keys, code examples, OTP and campaigns.</span></span>
+          <Icon as={icons.chevron} className="settings-chevron" />
+        </summary>
+                <div className="settings-connection-list">
           <div className="settings-connection">
             <span className="tool-tile"><Icon as={Smartphone} /></span>
             <div>
@@ -2256,7 +2824,7 @@ function Settings({ api, status, phoneCount, updated, openAdvanced, identity, si
               <span className="tool-tile"><Icon as={pageIcon('Integrations')} /></span>
               <div>
                 <h3>Developer integrations</h3>
-                <p className="muted">Configure the API and test with the simulator.</p>
+                <p className="muted">Configure API keys, webhooks, and phone routes.</p>
                 <button type="button" className="text-button" onClick={() => openAdvanced('Integrations')}>
                   View integrations <Icon as={icons.chevron} size={14} />
                 </button>
@@ -2264,17 +2832,16 @@ function Settings({ api, status, phoneCount, updated, openAdvanced, identity, si
             </div>
           </>}
         </div>
-      </section>
-    </div>
 
-    {isAdmin && <>
-      <details className="panel settings-disclosure">
-        <summary>
-          <span className="tool-tile"><Icon as={pageIcon('Developers')} /></span>
-          <span className="service-copy"><strong>Developer &amp; testing tools</strong>
-            <span className="muted">API keys, code examples, OTP and campaigns.</span></span>
-          <Icon as={icons.chevron} className="settings-chevron" />
-        </summary>
+        {isAdmin && <div className="row">
+          <button type="button" className="secondary" disabled={busy} onClick={() => {
+            setChannelDraft({ sms: true, voice: false, whatsapp: false }); setResult(undefined)
+          }}>SMS only</button>
+          <button type="button" className="secondary" disabled={busy} onClick={() => {
+            setChannelDraft({ sms: false, voice: true, whatsapp: false }); setResult(undefined)
+          }}>Calls only</button>
+        </div>}
+
         <div className="tool-grid">
           {tools.filter(item => item.visible).map(item => <button type="button" key={item.page} className="tool-card" onClick={() => openAdvanced(item.page)}>
             <span className="tool-tile"><Icon as={pageIcon(item.page)} /></span>
@@ -2283,7 +2850,7 @@ function Settings({ api, status, phoneCount, updated, openAdvanced, identity, si
           </button>)}
         </div>
       </details>
-      <details className="panel settings-disclosure" onToggle={event => {
+      <details id="account-access" tabIndex={-1} className="panel settings-disclosure" onToggle={event => {
         if (event.currentTarget.open) setAccountOpened(true)
       }}>
         <summary>
@@ -2294,8 +2861,14 @@ function Settings({ api, status, phoneCount, updated, openAdvanced, identity, si
         </summary>
         {accountOpened && <AccountPanel api={api} identity={identity} onSignedOut={signOut} />}
       </details>
+
+      <section className="panel" aria-label="Danger zone">
+        <h2>Danger zone</h2>
+        <p className="muted small">Removing a phone stops its jobs and unpairs it.</p>
+        <button type="button" className="danger" style={{ marginTop: 10 }} onClick={() => openAdvanced('Phone gateway')}>Manage phones…</button>
+      </section>
     </>}
-  </div>
+  </div></div>
 }
 
 function Keys({ api, phones, focusDevice }: { api: Api; phones: PhoneInfo[]; focusDevice?: string }) {
@@ -2319,6 +2892,7 @@ function Keys({ api, phones, focusDevice }: { api: Api; phones: PhoneInfo[]; foc
   const [error, setError] = useState('')
   const [info, setInfo] = useState('')
   const [busy, setBusy] = useState(false)
+  const [confirmKey, setConfirmKey] = useState<'rotate' | 'revoke' | null>(null)
   const pageSize = 8
   const refresh = useCallback(async () => {
     const next = await api<ApiKey[]>('/v1/api-keys')
@@ -2541,7 +3115,7 @@ function Keys({ api, phones, focusDevice }: { api: Api; phones: PhoneInfo[]; foc
             })
             setSecret(key.token)
             setSecretNote(key.secret_recoverable ? 'You can copy this secret again from Manage key.'
-              : 'Copy this secret now. This server does not save a recoverable copy.')
+              : 'Copy this secret now — it is not saved.')
             setCopied(false)
             setName('')
             setSelected(key)
@@ -2581,7 +3155,7 @@ function Keys({ api, phones, focusDevice }: { api: Api; phones: PhoneInfo[]; foc
           ? <button type="button" className="secondary" disabled={busy} onClick={() => void showSecret(selected)}>
             <Icon as={icons.key} size={16} />View secret
           </button>
-          : <p className="muted">There is no recoverable copy of this secret. If you lost it, rotate the key to get a new secret.</p>}
+          : <p className="muted">No recoverable copy — rotate the key for a new secret.</p>}
         <form onSubmit={event => {
           event.preventDefault()
           void mutate(async () => {
@@ -2604,25 +3178,8 @@ function Keys({ api, phones, focusDevice }: { api: Api; phones: PhoneInfo[]; foc
             <button type="submit" disabled={busy || !editName.trim()
               || (editName.trim() === selected.name && editScope === selected.scope
                 && (editDevice || '') === (selected.device || ''))}><Icon as={icons.check} size={16} />Save</button>
-            <button type="button" className="secondary" disabled={busy} onClick={() => {
-              if (!window.confirm(`Rotate secret for “${selected.name}”? The old secret stops working.`)) return
-              void mutate(async () => {
-                const rotated = await api<ApiKey & { token: string }>(`/v1/api-keys/${selected.id}/rotate`, 'POST')
-                setSelected(rotated)
-                setSecret(rotated.token)
-                setSecretNote(rotated.secret_recoverable ? 'Copy the new secret. You can open it again from Manage key.'
-                  : 'Copy the new secret now. This server does not save a recoverable copy.')
-                setCopied(false)
-                setMode('secret')
-              })
-            }}><Icon as={icons.rotate} size={16} />Rotate secret</button>
-            <button type="button" className="danger" disabled={busy} onClick={() => {
-              if (!window.confirm(`Revoke “${selected.name}”? This cannot be undone.`)) return
-              void mutate(async () => {
-                await api(`/v1/api-keys/${selected.id}`, 'DELETE')
-                closeSheets()
-              }, 'Key revoked.')
-            }}><Icon as={icons.trash} size={16} />Revoke</button>
+            <button type="button" className="secondary" disabled={busy} onClick={() => setConfirmKey('rotate')}><Icon as={icons.rotate} size={16} />Rotate secret</button>
+            <button type="button" className="danger" disabled={busy} onClick={() => setConfirmKey('revoke')}><Icon as={icons.trash} size={16} />Revoke</button>
           </div>
         </form>
       </div>
@@ -2645,6 +3202,24 @@ function Keys({ api, phones, focusDevice }: { api: Api; phones: PhoneInfo[]; foc
         </div>
       </div>
     </div>}
+    <ConfirmDialog open={confirmKey === 'rotate'} title={`Rotate secret for “${selected?.name ?? ''}”?`}
+      consequences={['The old secret stops working immediately.', 'Any app using the old secret starts failing with 401 until it is updated.', 'The new secret is shown once.']}
+      confirmLabel="Rotate secret" cancelLabel="Keep secret" busy={busy}
+      onConfirm={() => { setConfirmKey(null); if (selected) void mutate(async () => {
+        const rotated = await api<ApiKey & { token: string }>(`/v1/api-keys/${selected.id}/rotate`, 'POST')
+        setSelected(rotated)
+        setSecret(rotated.token)
+        setSecretNote(rotated.secret_recoverable ? 'Copy the new secret. You can open it again from Manage key.' : 'Copy the new secret now — it is not saved.')
+        setCopied(false)
+        setMode('secret')
+      }) }} onCancel={() => setConfirmKey(null)} />
+    <ConfirmDialog open={confirmKey === 'revoke'} title={`Revoke “${selected?.name ?? ''}”?`}
+      consequences={['This cannot be undone.', 'Any app still using this key starts failing with 401.', 'The revocation is written to the audit log.']}
+      confirmLabel="Revoke key" cancelLabel="Keep key" busy={busy}
+      onConfirm={() => { setConfirmKey(null); if (selected) void mutate(async () => {
+        await api(`/v1/api-keys/${selected.id}`, 'DELETE')
+        closeSheets()
+      }, 'Key revoked.') }} onCancel={() => setConfirmKey(null)} />
   </>
 }
 

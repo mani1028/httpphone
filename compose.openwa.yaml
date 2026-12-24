@@ -1,0 +1,17 @@
+services:
+  openwa:
+    image: httpphone-openwa:0.36.0-encrypted
+    pull_policy: never
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      ENGINE_TYPE: baileys
+      API_MASTER_KEY: ${HTTPPHONE_OPENWA_KEY:?Configure the private engine key}
+      HTTPPHONE_SESSION_KEY: ${HTTPPHONE_SESSION_KEY:?Set a stable 64-digit hexadecimal session key}
+      WEBHOOK_MEDIA_INLINE_MAX_BYTES: "0"
+      RESOLVE_LID_TO_PHONE: "true"
+    volumes:
+      - openwa-data:/app/data
+volumes:
+  openwa-data:

@@ -169,7 +169,10 @@ class PasswordLoginTests(Base):
     def test_a_session_only_ever_sees_its_own_workspace(self):
         with self.fixture.client() as client:
             self.setup_account(client)
-            client.post("/v1/handset/pairing-code", headers=self.csrf(client))
+            code_a = client.post("/v1/handset/pairing-code", headers=self.csrf(client)).json()["code"]
+            client.post("/v1/handset/pair", json={"code": code_a, "name": "Studio Phone"})
+            code_b = client.post("/v1/handset/pairing-code", headers=suite.B).json()["code"]
+            client.post("/v1/handset/pair", json={"code": code_b, "name": "Other Phone"})
             client.post("/v1/messages", headers={**self.csrf(client), "Idempotency-Key": "o1"}, json={"recipient": suite.PHONE, "text": "mine"})
             client.post("/v1/messages", headers={**suite.B, "Idempotency-Key": "o2"}, json={"recipient": suite.PHONE, "text": "theirs"})
             texts = [row["text"] for row in client.get("/v1/activity/sms").json()]
@@ -284,6 +287,8 @@ class PersistenceAndRecoveryTests(Base):
     def test_accounts_sessions_and_data_survive_a_restart(self):
         with self.fixture.client() as first:
             self.setup_account(first)
+            code = first.post("/v1/handset/pairing-code", headers=self.csrf(first)).json()["code"]
+            first.post("/v1/handset/pair", json={"code": code, "name": "Phone"})
             session = first.cookies.get("hp_session")
             first.post("/v1/messages", headers={**self.csrf(first), "Idempotency-Key": "keep"},
                        json={"recipient": suite.PHONE, "text": "still here"})

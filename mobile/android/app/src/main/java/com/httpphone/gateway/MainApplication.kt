@@ -11,11 +11,12 @@ class MainApplication : Application(), ReactApplication {
     override val reactHost: ReactHost by lazy {
         getDefaultReactHost(context = applicationContext, packageList = PackageList(this).packages.apply {
             add(PhonePackage())
-        }, useDevSupport = false)
+        }, useDevSupport = BuildConfig.DEBUG)
     }
 
     override fun onCreate() {
         super.onCreate()
+        // Built-in SIP dialer: standard mic/earpiece audio, started by PhoneService when the gateway runs.
         loadReactNative(this)
     }
 }

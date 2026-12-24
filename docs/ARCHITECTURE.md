@@ -1,6 +1,6 @@
 # HTTPPhone architecture and release plan
 
-The optional [Bluetooth SIM + AI pilot](BLUETOOTH-VOICE.md) keeps its dialer and media on a nearby Linux host: HTTPPhone owns the job and signed events; Asterisk owns the Android HFP connection; AI4Calling handles the speech. The Android APK does not route AI audio.
+The optional [Bluetooth SIM + AI pilot](BLUETOOTH-VOICE.md) keeps its dialer and media on a nearby Linux host: HTTPPhone owns the job and signed events; HTTPPhone Voice Engine owns the Android HFP connection; AI4Calling handles the speech. The Android APK does not route AI audio.
 
 ## Product
 
@@ -50,7 +50,7 @@ The portal shows the text of each message and call for `HTTPPHONE_MESSAGE_TEXT_D
 | 1. Local foundation | Portal, workspace setup, durable SMS and voice queue, activity, simulator, keys, consent, typed API | Automated SMS and voice flows pass from API through queue to events. Concurrent duplicates produce one job. |
 | 2. Android SMS pilot | Connect the upstream native app, verify handset and SIM combinations, document signed callbacks and device permissions | Verify GSM-7, Telugu Unicode and multipart SMS, both SIM slots, incoming messages, delivery receipts, Doze, reboot, airplane mode and crash recovery on at least two devices. |
 | 3. Browser voice | Exercise join links, the echo agent and optional AI audio | Verify the join deadline, hangup, bidirectional audio and interruption handling. |
-| 4. Native and SIP expansion | Pin and fork the Apache Android app if a branded APK is needed. Add pairing, phone-scoped keys, health, owner pause and local persisted dispatch IDs. Pilot operator-approved Asterisk/PJSIP or Baresip for SIP. | Reproducible signed APK, API-to-phone tests during reconnects, authorized SIP trunk with call control and two-way media. Evaluate cellular-to-SIP only against a handset compatibility matrix. |
+| 4. Native and SIP expansion | Pin and fork the Apache Android app if a branded APK is needed. Add pairing, phone-scoped keys, health, owner pause and local persisted dispatch IDs. Pilot operator-approved HTTPPhone Voice Engine/PJSIP or Baresip for SIP. | Reproducible signed APK, API-to-phone tests during reconnects, authorized SIP trunk with call control and two-way media. Evaluate cellular-to-SIP only against a handset compatibility matrix. |
 | 5. Hosted release | PostgreSQL migrations, transactional claims, worker ownership for device sessions, per-tenant provider routing, quotas, audit trails, secrets management and provider reconciliation | Restore a backup, run tenant and abuse-control tests, prove no repeated dispatch under a fault injection workload, and complete a 72-hour soak with alerts. |
 | 6. Channel expansion | Add official WhatsApp Business integration through the provider boundary | Validate sender onboarding, approved templates, inbound callbacks, delivery and opt-out. |
 
@@ -81,8 +81,7 @@ Use separate test runs for local submission, connected-device dispatch, carrier 
 | --- | --- |
 | [SMS Gateway for Android](https://github.com/capcom6/android-sms-gateway) | Use the Apache-2.0 app as an external integration. A future fork should pin a released commit, keep attribution and record its own reproducible build. |
 | [httpSMS](https://github.com/NdoleStudio/httpsms) | Benchmark and study its API. Review license obligations before importing source. |
-| [Asterisk](https://github.com/asterisk/asterisk) and [Baresip](https://github.com/baresip/baresip) | SIP candidates. Keep media-stack licensing, packaging, and supported carrier routes part of the provider evaluation. |
-| [Android Voice SIP Agent](https://github.com/sparkcyf/android-voice-sip-agent) | Separate compatibility experiment. Review release-specific licensing and privileges before distribution. |
+| HTTPPhone Voice Engine and other SIP stacks | SIP candidates. Keep media-stack licensing, packaging, and supported carrier routes part of the provider evaluation. |
 | [Android audio input](https://developer.android.com/media/platform/sharing-audio-input) | A normal native app cannot rely on access to both sides of a cellular call. Use an authorized SIP route for the standalone voice pilot. |
 
 The repository includes no upstream APK or upstream Android, SIP or httpSMS source. It uses published interfaces.

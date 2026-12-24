@@ -82,6 +82,27 @@ class Settings:
     android_test_apk: bool = False
     bluetooth_ai_port: int = 0
     bluetooth_ai_secret: str = ""
+    call_audio_port: int = 0
+    call_audio_upstream_port: int = 0
+    sip_wss_url: str = ""
+    sip_domain: str = ""
+    sim_sip_audio_port: int = 0
+    sim_sip_ari_port: int = 0
+    sim_sip_ari_user: str = ""
+    sim_sip_ari_password: str = ""
+    sim_sip_numbers: tuple[str, ...] = ()
+    sim_agent_names: tuple[str, ...] = ()
+    sim_sip_pbx_host: str = ""
+    sim_sip_sip_password: str = ""
+
+    openwa_url: str = ""
+    openwa_key: str = ""
+    meta_phone: str = ""
+    meta_token: str = ""
+    meta_version: str = ""
+    meta_app_secret: str = ""
+    meta_verify: str = ""
+    openwa_hook_secret: str = ""
 
     @classmethod
     def load(cls):
@@ -139,7 +160,40 @@ class Settings:
             get("HTTPPHONE_ANDROID_TEST_APK", "") == "1",
             whole(get("HTTPPHONE_BLUETOOTH_AI_PORT", "0"), "HTTPPHONE_BLUETOOTH_AI_PORT", 0, 65535),
             get("HTTPPHONE_BLUETOOTH_AI_SECRET", ""),
+            whole(get("HTTPPHONE_CALL_AUDIO_PORT", "0"), "HTTPPHONE_CALL_AUDIO_PORT", 0, 65535),
+            whole(get("HTTPPHONE_CALL_AUDIO_UPSTREAM_PORT", "0"), "HTTPPHONE_CALL_AUDIO_UPSTREAM_PORT", 0, 65535),
+            address(get("HTTPPHONE_SIP_WSS_URL", ""), {"wss"}),
+            get("HTTPPHONE_SIP_DOMAIN", "").strip().lower(),
+            whole(get("HTTPPHONE_SIM_SIP_AUDIO_PORT", "0"), "HTTPPHONE_SIM_SIP_AUDIO_PORT", 0, 65535),
+            whole(get("HTTPPHONE_SIM_SIP_ARI_PORT", "0"), "HTTPPHONE_SIM_SIP_ARI_PORT", 0, 65535),
+            get("HTTPPHONE_SIM_SIP_ARI_USER", ""),
+            get("HTTPPHONE_SIM_SIP_ARI_PASSWORD", ""),
+            tuple(number.strip() for number in get("HTTPPHONE_SIM_SIP_TEST_NUMBERS", "").split(",") if number.strip()),
+            tuple(name.strip() for name in get("HTTPPHONE_SIM_AGENTS", "").split(",") if name.strip()),
+            get("HTTPPHONE_SIM_SIP_PBX_HOST", "").strip(),
+            get("HTTPPHONE_SIM_SIP_SIP_PASSWORD", ""),
+            openwa_url=address(get("HTTPPHONE_OPENWA_URL", ""), {"http", "https"}),
+            openwa_key=get("HTTPPHONE_OPENWA_KEY", ""),
+            meta_phone=get("HTTPPHONE_META_PHONE_ID", ""),
+            meta_token=get("HTTPPHONE_META_TOKEN", ""),
+            meta_app_secret=get("HTTPPHONE_META_APP_SECRET", ""),
+            meta_verify=get("HTTPPHONE_META_VERIFY_TOKEN", ""),
+            openwa_hook_secret=get("HTTPPHONE_OPENWA_WEBHOOK_SECRET", ""),
+            meta_version=get("HTTPPHONE_META_VERSION", ""),
         )
+        if any((settings.meta_phone, settings.meta_token, settings.meta_version)) and not (
+            live_workspace and re.fullmatch(r"[0-9]+", settings.meta_phone) and settings.meta_token
+            and re.fullmatch(r"v[0-9]+[.][0-9]+", settings.meta_version)
+        ):
+            raise ValueError("Configure a live workspace, Meta phone number ID, token and Graph API version")
+        if (settings.openwa_url or settings.openwa_key) and not (live_workspace and settings.openwa_url and settings.openwa_key):
+            raise ValueError("Configure a live workspace, OpenWA URL and API key")
+        if (settings.meta_phone or settings.openwa_url) and not settings.data_key:
+            raise ValueError("Server WhatsApp routes require HTTPPHONE_DATA_KEY")
+        if settings.openwa_url and not (len(settings.openwa_hook_secret) >= 32 and settings.public_url.startswith("https://")):
+            raise ValueError("OpenWA needs a public HTTPS callback URL and a 32-character webhook secret")
+        if settings.meta_phone and not (settings.meta_app_secret and settings.meta_verify):
+            raise ValueError("Meta requires an app secret and webhook verification token")
         if settings.data_key:
             from .vault import Vault
             Vault(settings.data_key)  # fail at startup, not at the first write, when the key is malformed
@@ -160,6 +214,29 @@ class Settings:
         if settings.bluetooth_ai_port or settings.bluetooth_ai_secret:
             if not (settings.bluetooth_ai_port and live_workspace and len(settings.bluetooth_ai_secret) >= 32):
                 raise ValueError("Bluetooth AI requires a loopback API port, live workspace, and 32+ character secret")
+        if settings.call_audio_port or settings.call_audio_upstream_port:
+            if not (settings.bluetooth_ai_port and settings.call_audio_port and settings.call_audio_upstream_port):
+                raise ValueError("Call audio needs Bluetooth routing and both relay ports")
+            if settings.call_audio_port == settings.call_audio_upstream_port:
+                raise ValueError("Call audio relay and upstream ports must differ")
+        if settings.sip_wss_url or settings.sip_domain:
+            endpoint = urlsplit(settings.sip_wss_url)
+            label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+            hostname = rf"{label}(?:\.{label})*"
+            if not (live_workspace and re.fullmatch(hostname, settings.sip_domain)
+                    and re.fullmatch(hostname + r"(?::[0-9]{1,5})?", endpoint.netloc.lower())
+                    and re.fullmatch(r"/[A-Za-z0-9/_-]+", endpoint.path)
+                    and (endpoint.port is None or endpoint.port > 0)):
+                raise ValueError("SIP dialer needs a live workspace, a SIP domain and a WSS endpoint with a path")
+        if any((settings.sim_sip_audio_port, settings.sim_sip_ari_port, settings.sim_sip_ari_user,
+                settings.sim_sip_ari_password, settings.sim_sip_numbers)):
+            if not (live_workspace and settings.sim_sip_audio_port and settings.sim_sip_ari_port
+                    and settings.sim_sip_ari_user and len(settings.sim_sip_ari_password) >= 32
+                    and settings.sim_sip_numbers and all(re.fullmatch(r"\+[1-9][0-9]{7,14}", number)
+                                                        for number in settings.sim_sip_numbers)):
+                raise ValueError("SIM SIP needs a live workspace, private ports, ARI credentials and test numbers")
+            if settings.sim_sip_audio_port in {settings.sim_sip_ari_port, settings.call_audio_port}:
+                raise ValueError("The SIM SIP AudioSocket port must be distinct from ARI and the Bluetooth relay")
         Path(settings.db).parent.mkdir(parents=True, exist_ok=True)
         return settings
 

@@ -33,6 +33,7 @@ class RateLimitTests(unittest.TestCase):
 
     def test_admin_override_is_enforced_and_can_be_reset(self):
         with self.fixture.client(max_per_minute=50) as client:
+            self.pair(client)
             saved = client.put("/v1/settings", headers=suite.A, json={"sms": True, "voice": True, "limit_per_minute": 2})
             self.assertEqual(saved.json(), {"sms": True, "voice": True, "whatsapp": True, "limit_per_minute": 2})
             self.assertEqual(client.get("/v1/status", headers=suite.A).json()["limit_per_minute"], 2)
@@ -71,6 +72,9 @@ class RateLimitTests(unittest.TestCase):
 
     def test_one_workspace_cannot_exhaust_another(self):
         with self.fixture.client() as client:
+            self.pair(client)
+            other_code = client.post("/v1/handset/pairing-code", headers=suite.B).json()["code"]
+            client.post("/v1/handset/pair", json={"code": other_code, "name": "Other"})
             client.put("/v1/settings", headers=suite.A, json={"sms": True, "voice": True, "limit_per_minute": 1})
             self.assertEqual(self.send(client, "a1").status_code, 202)
             self.assertEqual(self.send(client, "a2").status_code, 429)

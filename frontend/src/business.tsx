@@ -3,6 +3,7 @@ import type { FormEvent, ReactNode } from 'react'
 import { ApiError, label } from './api'
 import type { Api, Channel, Status } from './api'
 import { Pager } from './Pager'
+import { ConfirmDialog } from './components/ConfirmDialog'
 import { WhatsAppPhoneRequirements } from './ui'
 
 const phonePattern = '\\+[1-9][0-9]{7,14}'
@@ -16,16 +17,17 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
 }
 
 type Challenge = { id: string; expires: number; state: string; provider: string; delivery_status: string }
-type Verification = { verified: boolean; simulation_passed?: boolean }
+type Verification = { verified: boolean }
 
 const isWhatsAppOTP = (provider: string) => provider === 'handset_whatsapp'
 
 export function OTPPage({ api, status, retries, paired }: { api: Api; status: Status; retries: Map<string, string>; paired: boolean }) {
   const [recipient, setRecipient] = useState('')
   const [purpose, setPurpose] = useState('login')
-  const [provider, setProvider] = useState('simulator')
+  const [provider, setProvider] = useState<'handset' | 'handset_whatsapp'>('handset')
   const [challenge, setChallenge] = useState<Challenge>()
   const [code, setCode] = useState('')
+  const [confirmOtp, setConfirmOtp] = useState(false)
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState('')
   const [error, setError] = useState('')
@@ -41,12 +43,10 @@ export function OTPPage({ api, status, retries, paired }: { api: Api; status: St
     return () => window.clearInterval(timer)
   }, [api, id, state])
 
-  async function issue(event: FormEvent) {
-    event.preventDefault()
+  async function submitOtp() {
     const body = { recipient, purpose, provider }
     const fingerprint = JSON.stringify(['otp', body])
     const previous = retries.get(fingerprint)
-    if (!previous && provider !== 'simulator' && !window.confirm(`Send an OTP to ${recipient}?`)) return
     setError(''); setFeedback(''); setBusy(true)
     try {
       const reference = previous ?? key()
@@ -61,13 +61,24 @@ export function OTPPage({ api, status, retries, paired }: { api: Api; status: St
     } finally { setBusy(false) }
   }
 
+  function issue(event: FormEvent) {
+    event.preventDefault()
+    const body = { recipient, purpose, provider }
+    const fingerprint = JSON.stringify(['otp', body])
+    if (!retries.has(fingerprint)) {
+      setConfirmOtp(true)
+      return
+    }
+    void submitOtp()
+  }
+
   async function verify(event: FormEvent) {
     event.preventDefault()
     if (!id) return
     setError(''); setFeedback(''); setBusy(true)
     try {
       const result = await api<Verification>(`/v1/otp/${id}/verify`, 'POST', { code })
-      setFeedback(result.verified ? 'Phone verified.' : result.simulation_passed ? 'Simulation passed.' : 'Incorrect code.')
+      setFeedback(result.verified ? 'Phone verified.' : 'Incorrect code.')
       setChallenge(await api<Challenge>(`/v1/otp/${id}`))
       setCode('')
     } catch (err) { setError(errorText(err)) }
@@ -83,15 +94,17 @@ export function OTPPage({ api, status, retries, paired }: { api: Api; status: St
       <Card title="Send an OTP">
         <form onSubmit={issue}>
           <fieldset className="mode-fieldset">
-            <legend className="metric-label">Mode</legend>
-            <div className="seg" role="radiogroup" aria-label="OTP delivery mode">
-              <label><input type="radio" name="otp-mode" checked={provider === 'simulator'}
-                onChange={() => setProvider('simulator')} /> Test</label>
+            <legend className="metric-label">Route</legend>
+            <div className="seg" role="radiogroup" aria-label="OTP delivery route">
+              <label><input type="radio" name="otp-mode" checked={provider === 'handset'}
+                disabled={!paired}
+                onChange={() => setProvider('handset')} /> SMS via phone</label>
               <label><input type="radio" name="otp-mode" checked={provider === 'handset_whatsapp'}
                 disabled={!paired}
                 onChange={() => setProvider('handset_whatsapp')} /> WhatsApp via phone (testing)</label>
             </div>
           </fieldset>
+          {!paired && <p className="notice">Pair an Android phone in Phones before sending an OTP.</p>}
           {provider === 'handset_whatsapp' && <WhatsAppPhoneRequirements />}
           <label>Recipient<input type="tel" required pattern={phonePattern} value={recipient}
             onChange={event => setRecipient(event.target.value)} placeholder="+919876543210" /></label>
@@ -103,7 +116,6 @@ export function OTPPage({ api, status, retries, paired }: { api: Api; status: St
       <Card title="Verify a code">
         {challenge ? <>
           <p className="notice" role="status">Delivery {label(challenge.delivery_status)} · Challenge {label(challenge.state)}</p>
-          {challenge.provider === 'simulator' && <p className="muted">Test code <strong>123456</strong>.</p>}
           <form onSubmit={verify}>
             <label>Six-digit code<input required pattern="[0-9]{6}" inputMode="numeric" autoComplete="one-time-code"
               maxLength={6} value={code} onChange={event => setCode(event.target.value)} /></label>
@@ -113,6 +125,16 @@ export function OTPPage({ api, status, retries, paired }: { api: Api; status: St
         </> : <p className="muted">Request a code to start.</p>}
       </Card>
     </div>
+    <ConfirmDialog
+      open={confirmOtp}
+      title={`Send an OTP to ${recipient}?`}
+      consequences={['Sends a live verification message through your paired phone.']}
+      confirmLabel="Send OTP"
+      cancelLabel="Cancel"
+      busy={busy}
+      onConfirm={() => { setConfirmOtp(false); void submitOtp() }}
+      onCancel={() => setConfirmOtp(false)}
+    />
   </>
 }
 
@@ -166,7 +188,7 @@ export function CampaignPage({ api }: { api: Api }) {
       return
     }
     void run(async () => {
-      await api('/v1/campaigns', 'POST', { name, text, channel, provider: 'simulator', recipients })
+      await api('/v1/campaigns', 'POST', { name, text, channel, provider: 'handset', recipients })
       setName(''); setText(''); setNumbers(''); setPage(0)
     }, 'Draft created.')
   }
@@ -199,7 +221,7 @@ export function CampaignPage({ api }: { api: Api }) {
           <label>Name<input required maxLength={80} value={name} onChange={event => setName(event.target.value)} /></label>
           <label>Campaign channel<select value={channel} onChange={event => setChannel(event.target.value as Channel)}>
             <option value="sms">SMS</option><option value="voice">Voice</option><option value="whatsapp">WhatsApp</option></select></label>
-          <p className="muted">Campaigns run in the simulator.</p>
+          <p className="muted">Campaigns send through your paired phone.</p>
           <label>Recipients<textarea required placeholder="One international number per line" maxLength={2200}
             value={numbers} onChange={event => setNumbers(event.target.value)} /></label>
           <label>Campaign text<textarea required maxLength={1200} value={text}
@@ -231,7 +253,7 @@ export function CampaignPage({ api }: { api: Api }) {
         <li key={campaign.id}><span><strong>{campaign.name}</strong> · {label(campaign.channel)} · {label(campaign.provider)}<br />
           <span className="muted">{label(campaign.state)} · {campaign.recipients.length} recipients
             {Object.entries(campaign.totals).map(([name, count]) => ` · ${count} ${label(name).toLowerCase()}`)}</span></span>
-          <div className="row">{campaign.state === 'draft' && campaign.provider === 'simulator' && <button disabled={busy} onClick={() => changeCampaign(campaign, 'launch')}>Launch</button>}
+          <div className="row">{campaign.state === 'draft' && campaign.provider === 'handset' && <button disabled={busy} onClick={() => changeCampaign(campaign, 'launch')}>Launch</button>}
             <button className="secondary" onClick={() => void details(campaign)}>View recipients</button>
             {campaign.state !== 'stopped' && <button className="secondary" disabled={busy} onClick={() => changeCampaign(campaign, 'stop')}>Stop</button>}</div>
         </li>)}</ul>

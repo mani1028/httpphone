@@ -4,7 +4,6 @@ import { apiFor, date } from './api'
 import type { AccountInfo, Api, AuthState, Status } from './api'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { Brand, Icon, icons, Notice } from './ui'
-import { LandingFeatures, LandingFlow, LandingFooter, LandingHero, LandingHow, LandingTop, useScrollReveal } from './pages/Landing'
 
 export type SignedIn =
   | { kind: 'account'; csrf: string; username: string; status: Status }
@@ -60,7 +59,6 @@ export function SignIn({ state, notice, enter }: { state: AuthState; notice: str
   const [busy, setBusy] = useState(false)
   const [forgot, setForgot] = useState(false)
   const passkeys = state.passkeys && !!passkeyApi()
-  const landingRef = useScrollReveal<HTMLDivElement>()
 
   async function run(work: () => Promise<void>) {
     setBusy(true)
@@ -101,20 +99,21 @@ export function SignIn({ state, notice, enter }: { state: AuthState; notice: str
       { ...(credential as PublicKeyCredential).toJSON(), challenge_id: issued.challenge_id }))
   })
 
-  return <main className="landing" ref={landingRef}><div className="landing-inner">
-    <header className="lp-header"><Brand /><LandingTop /></header>
-    <section className="lp-hero" aria-label="HTTPPhone portal">
-      <LandingHero />
-      <div className="sign-card" id="sign-in-card"><Brand hero />
+  return <main className="sign-in gate"><div className="sign-card gate-card">
+    <Brand />
+    <p className="gate-kicker"><Icon as={icons.key} size={14} /> Self-hosted gateway</p>
     {mode === 'setup' ? <>
-      <h1>Create your admin account</h1>
-      <p className="muted">This server has no account yet. You will use this username and password (or a passkey) instead of pasting a key.</p>
-    </> : <h1>Sign in to HTTPPhone</h1>}
+      <h1>Set up your gateway</h1>
+      <p className="muted">Create the owner account for this server. You can also unlock it with the access key from your server settings.</p>
+    </> : <>
+      <h1>Unlock your gateway</h1>
+      <p className="muted">This HTTPPhone server asks for its owner sign-in or access key.</p>
+    </>}
     {notice && <Notice>{notice}</Notice>}
 
     {mode === 'setup' && <form onSubmit={submitSetup}>
       <Field label="Setup code" hint="Copy the Account setup code from the server startup log.">
-        <input value={code} onChange={event => setCode(event.target.value)} required autoFocus autoComplete="off"
+        <input value={code} onChange={event => setCode(event.target.value)} required autoComplete="off"
           spellCheck={false} placeholder="xxxx-xxxx-xxxx-xxxx" />
       </Field>
       <div className="recovery"><p>For Docker, check <code>docker compose logs gateway</code> for the account setup code.</p>
@@ -132,14 +131,14 @@ export function SignIn({ state, notice, enter }: { state: AuthState; notice: str
     </form>}
 
     {mode === 'password' && <form onSubmit={submitPassword}>
-      <Field label="Username"><input value={username} onChange={event => setUsername(event.target.value)} required autoFocus
-        autoComplete="username webauthn" autoCapitalize="none" spellCheck={false} /></Field>
+      <Field label="Username"><input value={username} onChange={event => setUsername(event.target.value)} required
+        autoComplete="username" autoCapitalize="none" spellCheck={false} /></Field>
       <Field label="Password"><input type="password" value={password} onChange={event => setPassword(event.target.value)} required
-        autoComplete="current-password webauthn" /></Field>
+        autoComplete="current-password" /></Field>
       {error && <Notice error>{error}</Notice>}
-      <button type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+      <button type="submit" disabled={busy}>{busy ? 'Unlocking…' : 'Unlock'}</button>
       {passkeys && <button type="button" className="secondary" disabled={busy} onClick={withPasskey}>
-        <Icon as={icons.key} size={16} /> Sign in with a passkey</button>}
+        <Icon as={icons.key} size={16} /> Use a passkey</button>}
       <div className="sign-links">
         <button type="button" className="text-button" onClick={() => setForgot(!forgot)} aria-expanded={forgot}>Forgot your password?</button>
         <button type="button" className="text-button" onClick={() => { setMode('key'); setError('') }}>Use an access key</button>
@@ -149,22 +148,16 @@ export function SignIn({ state, notice, enter }: { state: AuthState; notice: str
 
     {mode === 'key' && <form onSubmit={submitKey}>
       <Field label="Access key" hint="The key from your server settings, or an API key for a limited view.">
-        <input type="password" autoComplete="off" value={token} onChange={event => setToken(event.target.value)} required autoFocus
-          placeholder="Paste your workspace key" /></Field>
+        <input type="password" autoComplete="off" value={token} onChange={event => setToken(event.target.value)} required
+          placeholder="Paste your access key" /></Field>
       {error && <Notice error>{error}</Notice>}
-      <button type="submit" disabled={busy}>{busy ? 'Connecting…' : 'Open workspace'}</button>
+      <button type="submit" disabled={busy}>{busy ? 'Unlocking…' : 'Unlock gateway'}</button>
       <div className="sign-links">
         <button type="button" className="text-button" onClick={() => { setMode(state.setup_required ? 'setup' : 'password'); setError('') }}>
-          {state.setup_required ? 'Create an account instead' : 'Back to username and password'}</button>
+          {state.setup_required ? 'Create an account instead' : 'Use username and password'}</button>
       </div>
     </form>}
-      <p className="lp-signin-note">Self-hosted · your data stays on your own server</p>
-      </div>
-    </section>
-    <LandingFlow />
-    <LandingHow />
-    <LandingFeatures />
-    <LandingFooter />
+    <p className="lp-signin-note">Self-hosted · your data stays on your own server</p>
   </div></main>
 }
 

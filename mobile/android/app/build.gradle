@@ -28,8 +28,8 @@ android {
         applicationId "com.httpphone.gateway"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 42
-        versionName "0.3.0-test30"
+        versionCode 43
+        versionName "0.3.0-test31"
         // Debug HTTP gateway hosts (comma-separated). Override: -PtrustedHttpHosts=1.2.3.4,other
         def trustedHttp = project.findProperty("trustedHttpHosts") ?: "95.217.40.106,95.136.187.139,call.95.217.40.106.sslip.io,call.95.217.40.106.nip.io,call.aibzr.com,127.0.0.1"
         buildConfigField "String", "TRUSTED_HTTP_HOSTS", "\"${trustedHttp}\""

@@ -63,6 +63,9 @@ def local_environment(directory, sim_bridge=False):
     env["HTTPPHONE_ADMIN_KEYS"] = json.dumps({"local": key})
     env["HTTPPHONE_DATA_KEY"] = read_or_create_data_key(directory)
     env["HTTPPHONE_ANDROID_TEST_APK"] = "1"
+    # Self-hosted local mode (set by ./httpphone up): portal opens without a sign-in.
+    if os.environ.get("HTTPPHONE_LOCAL_OPEN"):
+        env["HTTPPHONE_LOCAL_OPEN"] = os.environ["HTTPPHONE_LOCAL_OPEN"]
     if store_url := os.environ.get("HTTPPHONE_ANDROID_STORE_URL"):
         env["HTTPPHONE_ANDROID_STORE_URL"] = store_url
     if os.environ.get("HTTPPHONE_SIP_WSS_URL") and os.environ.get("HTTPPHONE_SIP_DOMAIN"):

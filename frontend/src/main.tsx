@@ -1,3 +1,4 @@
+import { Globe } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -20,6 +21,7 @@ import { VoiceTestRoutes } from './VoiceTestRoutes'
 import './style.css'
 import './design-tokens.css'
 import './landing.css'
+import './portal-polish.css'
 
 const OTPPage = lazy(() => import('./business').then(module => ({ default: module.OTPPage })))
 const CampaignPage = lazy(() => import('./business').then(module => ({ default: module.CampaignPage })))
@@ -157,6 +159,7 @@ function App() {
   const [auth, setAuth] = useState<AuthState>()
   const [booting, setBooting] = useState(true)
   const [notice, setNotice] = useState('')
+  const [localOpen, setLocalOpen] = useState(false)
   useEffect(() => {
     void (async () => {
       const state = await getAuthState()
@@ -168,6 +171,11 @@ function App() {
         } else {
           const saved = JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null') as { token?: string } | null
           if (saved?.token) setSession({ kind: 'key', token: saved.token, status: await apiFor(saved.token)<Status>('/v1/status') })
+          else if (state.local_open) {
+            // Self-hosted local mode (./httpphone up): open the workspace directly, no login wall.
+            setLocalOpen(true)
+            setSession({ kind: 'key', token: '', status: await apiFor('')<Status>('/v1/status') })
+          }
         }
       } catch {
         sessionStorage.removeItem(sessionKey)
@@ -179,8 +187,13 @@ function App() {
     // An account session is revoked on the server too, so the cookie cannot be reused after signing out.
     if (session?.kind === 'account') await apiFor('', session.csrf)('/v1/auth/logout', 'POST').catch(() => undefined)
     sessionStorage.removeItem(sessionKey)
-    setAuth(await getAuthState())
+    const state = await getAuthState()
+    setAuth(state)
     setNotice(reason)
+    // Local-open self-hosted mode has nothing to sign out of: stay in the workspace.
+    if (state.local_open && !state.session) {
+      try { setSession({ kind: 'key', token: '', status: await apiFor('')<Status>('/v1/status') }); return } catch { /* fall through to the gate */ }
+    }
     setSession(undefined)
   }, [session])
   if (booting || !auth) {
@@ -188,14 +201,14 @@ function App() {
       <div className="boot-bar" aria-hidden="true"><span /></div>
       <p className="muted" role="status">Restoring workspace…</p></div></main>
   }
-  return session ? <Workspace session={session} leave={leave} />
+  return session ? <Workspace session={session} leave={leave} localOpen={localOpen} />
     : <SignIn state={auth} notice={notice} enter={next => {
       if (next.kind === 'key') sessionStorage.setItem(sessionKey, JSON.stringify({ token: next.token }))
       setSession(next)
     }} />
 }
 
-function Workspace({ session, leave }: { session: SignedIn; leave: (reason?: string) => void | Promise<void> }) {
+function Workspace({ session, leave, localOpen = false }: { session: SignedIn; leave: (reason?: string) => void | Promise<void>; localOpen?: boolean }) {
   const initial = session.status
   const [status, setStatus] = useState(initial)
   const [page, setPage] = useState<Page>(initial.scope === 'otp' ? 'OTP' : initial.scope === 'marketing' ? 'Campaigns'
@@ -322,6 +335,9 @@ function Workspace({ session, leave }: { session: SignedIn; leave: (reason?: str
       <Brand />
       <nav aria-label="Workspace">
         {primaryNav.map(navButton)}
+        <a className="rail-link" href="/site/" title="Open the HTTPPhone website">
+          <Icon as={Globe} size={18} /><span>Website</span><span className="rail-link-ext" aria-hidden="true">↗</span>
+        </a>
       </nav>
       <div className="side-footer">
         <button type="button" className="workspace-meta workspace-meta-card" title={`Workspace ${status.workspace}`}
@@ -333,8 +349,10 @@ function Workspace({ session, leave }: { session: SignedIn; leave: (reason?: str
           </span>
           <Icon as={icons.chevron} size={16} className="workspace-chevron" />
         </button>
-        <button type="button" className="text-button" onClick={() => leave()}>
-          <Icon as={icons.logout} size={16} />Sign out</button>
+        {localOpen
+          ? <p className="local-open-note"><span className="local-open-dot" aria-hidden="true" />Self-hosted · local access</p>
+          : <button type="button" className="text-button" onClick={() => leave()}>
+            <Icon as={icons.logout} size={16} />Sign out</button>}
       </div>
     </aside>
     <div className="stage">
@@ -344,8 +362,8 @@ function Workspace({ session, leave }: { session: SignedIn; leave: (reason?: str
           <span className="mobile-workspace" title={`Workspace ${status.workspace}`}>
             {accountName}
           </span>
-          <button type="button" className="text-button icon-only" aria-label="Sign out" onClick={() => leave()}>
-            <Icon as={icons.logout} size={18} /></button>
+          {!localOpen && <button type="button" className="text-button icon-only" aria-label="Sign out" onClick={() => leave()}>
+            <Icon as={icons.logout} size={18} /></button>}
         </div>
       </div>
       <main className="content" id="main">
@@ -355,7 +373,11 @@ function Workspace({ session, leave }: { session: SignedIn; leave: (reason?: str
             <h1 tabIndex={-1} ref={heading}>{currentTitle}</h1>
             {currentLead && <p className="page-lead">{currentLead}</p>}
           </div>
-          <span className="portal-health" data-tone={headerTone}><span aria-hidden="true" />{headerBadge}</span>
+          <div className="status-pills" aria-label="Gateway status">
+            <span className="status-pill is-ok"><span aria-hidden="true" />Gateway online</span>
+            <span className={`status-pill ${status.capabilities.dev_sim_voice ? 'is-ok' : 'is-muted'}`}><span aria-hidden="true" />Voice Engine {status.capabilities.dev_sim_voice ? 'ready' : 'off'}</span>
+            <span className="portal-health" data-tone={headerTone}><span aria-hidden="true" />{phonesOnline ? `${phonesOnline} phone${phonesOnline === 1 ? '' : 's'} online` : headerBadge}</span>
+          </div>
         </header>
         {page === 'Activity' && <UnifiedActivity api={api} status={status} phones={phones}
           onOpenSend={prefill => { setSendChannel(prefill.channel); setSendPrefill(prefill); setPage('Send') }} />}
@@ -1212,6 +1234,41 @@ function AndroidHealth({ api }: { api: Api }) {
   </div>
 }
 
+/** Self-hosted setup guide on Home: the same universal APK for everyone, pointed at your own portal. */
+function SelfHostedGuide({ phones, phonesOnline, canPair, onPair, onSend, voiceReady }: {
+  phones: PhoneInfo[]; phonesOnline: number; canPair: boolean; onPair: () => void; onSend: () => void; voiceReady: boolean
+}) {
+  const paired = phones.length > 0
+  const portalUrl = location.origin
+  const steps = [
+    { title: 'Self-host the portal & voice bridge', done: true,
+      body: <>Running now at <code>{portalUrl}</code>. Host it on this machine with <code>./httpphone up</code> or with Docker on your own VPS.</> },
+    { title: 'Download the universal 9.3 MB APK', done: paired,
+      body: <>The same <code>HTTPPhone.apk</code> works for everyone — no custom rebuild per server. Open this portal URL on the phone to download it.</> },
+    { title: 'Enter your VPS URL in the app & use all features', done: phonesOnline > 0,
+      body: <>Open the universal app and enter your VPS/portal URL <code>{portalUrl}</code> plus the 8-digit pairing code. Then use SMS, built-in 2-way SIP voice calls and WhatsApp from this portal or your HTTP API.</> },
+  ]
+  return <details className="selfhost-guide" open>
+    <summary>
+      <span className="selfhost-guide-title">How your self-hosted HTTPPhone works</span>
+      <span className="selfhost-guide-sub">Self-host on your VPS or machine · one universal APK · point the app at your URL</span>
+      <span className="selfhost-guide-state">{phonesOnline ? 'Phone online' : paired ? 'Phone paired · offline' : 'No phone paired yet'}</span>
+    </summary>
+    <ol className="selfhost-steps">
+      {steps.map((step, index) => <li key={step.title} className={step.done ? 'is-done' : ''}>
+        <span className="selfhost-step-num" aria-hidden="true">{step.done ? '✓' : index + 1}</span>
+        <div><h3>{step.title}</h3><p>{step.body}</p></div>
+      </li>)}
+    </ol>
+    <div className="selfhost-actions">
+      <a className="button-link selfhost-download" href="/downloads/HTTPPhone.apk" download>Download HTTPPhone.apk (9.3 MB)</a>
+      {canPair && <button type="button" className="secondary" onClick={onPair}>{paired ? 'Pair another phone' : 'Get pairing code'}</button>}
+      {phonesOnline > 0 && <button type="button" className="secondary" onClick={onSend}>Send a test message</button>}
+      <span className="selfhost-voice">{voiceReady ? 'Voice Engine ready for 2-way SIP calls' : 'Voice Engine not available — SMS and handset calls still work'}</span>
+    </div>
+  </details>
+}
+
 function HomeOverview({
   api, status, phones, phonesOnline, canSend, homeChannel, onAddPhone, onApiKeys, onSend, onActivity, onOpenVoice,
 }: {
@@ -1309,6 +1366,8 @@ function HomeOverview({
         </div>
       </div>
     </section>
+    <SelfHostedGuide phones={phones} phonesOnline={phonesOnline} canPair={status.scope === 'admin'}
+      onPair={onAddPhone} onSend={onSend} voiceReady={Boolean(status.capabilities.dev_sim_voice)} />
     <div className="home-stats">
       <div className="home-stat-card">
         <span className="home-stat-ico is-blue"><Icon as={Smartphone} size={18} /></span>

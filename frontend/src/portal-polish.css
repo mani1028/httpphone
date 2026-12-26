@@ -1,0 +1,99 @@
+
+/* ---------- Self-hosted portal polish ---------- */
+.gate { background: radial-gradient(700px 360px at 50% -10%, rgba(36, 86, 214, 0.10), transparent 65%), var(--bg); }
+.gate-card { width: min(100%, 380px); padding: 1.5rem; border-radius: 14px; box-shadow: 0 12px 36px rgba(23, 35, 60, 0.08); }
+.gate-card .brand { margin-bottom: 1rem; }
+.gate-kicker { display: inline-flex; align-items: center; gap: 0.35rem; margin: 0 0 0.5rem; color: var(--accent); font-size: 0.74rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.gate-card h1 { font-size: 1.3rem; margin: 0 0 0.3rem; }
+.gate-card .lp-signin-note { margin-top: 1rem; }
+
+.local-open-note { display: flex; align-items: center; gap: 0.45rem; margin: 0.35rem 0.3rem 0; color: var(--muted); font-size: 0.78rem; }
+.local-open-dot { width: 7px; height: 7px; border-radius: 50%; background: #199b5e; }
+
+.status-pills { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: flex-end; align-items: center; }
+.status-pills .status-pill { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.28rem 0.65rem; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 0.78rem; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.status-pills .status-pill > span:first-child { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; }
+.status-pills .status-pill.is-ok { color: #125f3b; background: #f0faf5; border-color: #d2e8dc; }
+.status-pills .status-pill.is-ok > span:first-child { background: #199b5e; }
+.status-pills .status-pill.is-muted > span:first-child { background: #94a3b8; }
+/* design-tokens.css draws a ::before dot for StatusPill; the header pills carry their own dot span. */
+.status-pills .status-pill::before { content: none; display: none; }
+
+.content .panel { border-radius: 12px; }
+.content header h1 { letter-spacing: -0.025em; }
+
+.selfhost-guide { margin-top: 1rem; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow: hidden; }
+.selfhost-guide > summary { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.85rem 1.1rem; cursor: pointer; list-style: none; }
+.selfhost-guide > summary::-webkit-details-marker { display: none; }
+.selfhost-guide > summary::after { content: '›'; color: var(--muted); font-size: 1.2rem; transition: transform 160ms ease; }
+.selfhost-guide[open] > summary::after { transform: rotate(90deg); }
+.selfhost-guide-title { font-weight: 650; letter-spacing: -0.01em; }
+.selfhost-guide-state { margin-left: auto; font-size: 0.76rem; font-weight: 600; color: var(--muted); padding: 0.15rem 0.55rem; border-radius: 999px; background: var(--surface-soft); border: 1px solid var(--line); }
+.selfhost-steps { list-style: none; margin: 0; padding: 0.2rem 1.1rem 0.4rem; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
+.selfhost-steps li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.65rem; padding: 0.85rem; border: 1px solid var(--line); border-radius: 12px; background: #fbfcff; }
+.selfhost-step-num { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 0.8rem; }
+.selfhost-steps li.is-done .selfhost-step-num { background: #e2f3e9; color: #146c43; }
+.selfhost-steps h3 { margin: 0.15rem 0 0.25rem; font-size: 0.92rem; }
+.selfhost-steps p { margin: 0; color: var(--muted); font-size: 0.84rem; line-height: 1.5; }
+.selfhost-steps code { font-size: 0.8em; }
+.selfhost-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; padding: 0.6rem 1.1rem 1rem; }
+a.button-link.selfhost-download { display: inline-flex; align-items: center; padding: 0.5rem 0.9rem; border-radius: 9px; background: var(--accent); color: #fff !important; font-weight: 650; text-decoration: none; }
+a.button-link.selfhost-download:hover { background: var(--accent-strong); }
+.selfhost-voice { margin-left: auto; color: var(--muted); font-size: 0.8rem; }
+@media (max-width: 900px) { .selfhost-steps { grid-template-columns: minmax(0, 1fr); } .selfhost-voice { margin-left: 0; } }
+@media (max-width: 640px) { .status-pills { justify-content: flex-start; } .content header { gap: 0.6rem; } }
+
+.selfhost-guide { margin: 0 0 1rem; }
+.selfhost-guide-sub { color: var(--muted); font-size: 0.8rem; font-weight: 500; }
+@media (max-width: 760px) { .selfhost-guide-sub { display: none; } }
+@media (max-width: 480px) {
+  .home-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+  .home-stat-card { padding: 0.8rem 0.9rem; border-radius: 12px; }
+  .home-stat-ico { width: 30px; height: 30px; margin-bottom: 0.5rem; }
+  .home-stat-num { font-size: 1.35rem; }
+}
+
+/* ---------- Settings layout fixes ---------- */
+/* The section index is a card that should hug its buttons, not stretch to 72vh. */
+.settings-dashboard .settings-index {
+  min-height: 0;
+  height: auto;
+  align-self: start;
+  padding: 8px;
+}
+.settings-dashboard .settings-index button { min-height: 42px; border-radius: 9px; }
+/* Half-width Sending limit card: keep the label + description readable and put the input on its own row. */
+.settings-card-grid .limit-card .limit-row {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  column-gap: 0.75rem;
+  row-gap: 0.7rem;
+  padding: 1.1rem 1.2rem 0.5rem;
+}
+.settings-card-grid .limit-card .limit-row .service-copy { display: grid; grid-column: 2; min-width: 0; }
+.settings-card-grid .limit-card .limit-row .service-copy .muted { grid-column: auto; grid-row: auto; }
+.settings-card-grid .limit-card .limit-field { grid-column: 2; grid-row: auto; justify-self: start; }
+.settings-card-grid .limit-card .limit-meta { padding: 0.2rem 1.2rem 1rem calc(1.2rem + 36px + 0.75rem); }
+@media (max-width: 760px) {
+  .settings-dashboard .settings-index { padding: 6px; }
+}
+
+/* Sidebar link to the marketing website */
+.rail nav a.rail-link {
+  text-align: left;
+  width: 100%;
+  min-height: 38px;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 8px;
+  padding: 0.45rem 0.7rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  text-decoration: none;
+  margin-top: 0.35rem;
+}
+.rail nav a.rail-link:hover { background: #eef0f4; color: var(--ink); }
+.rail nav a.rail-link svg { opacity: 0.8; }
+.rail nav a.rail-link .rail-link-ext { margin-left: auto; font-size: 0.8rem; opacity: 0.6; }

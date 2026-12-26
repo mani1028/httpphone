@@ -1,6 +1,8 @@
 export type Channel = 'sms' | 'voice' | 'whatsapp'
 export type Scope = 'admin' | 'read' | 'dispatch' | 'otp' | 'marketing' | 'optout'
 export interface AuthState {
+  /** True when the gateway runs in self-hosted local-open mode (./httpphone up): no sign-in needed. */
+  local_open?: boolean
   setup_required: boolean
   passkeys: boolean
   session: { username: string; workspace: string; csrf: string; method: string } | null

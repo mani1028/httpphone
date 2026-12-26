@@ -3,21 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>HTTPPhone — Self-hosted SMS, 2-way SIP voice &amp; WhatsApp gateway</title>
-  <meta name="description" content="Turn your own Android phone into a self-hosted gateway for SMS, built-in 2-way SIP voice calls and WhatsApp. Lean 9.3 MB app, no wireless debugging, no Shizuku, no root. Control it from a web portal or a simple HTTP API.">
+  <title>HTTPPhone — Run on your own computer, no VPS needed · SMS, 2-way SIP voice &amp; WhatsApp</title>
+  <meta name="description" content="Turn your own Android phone into a self-hosted gateway for SMS, built-in 2-way SIP voice calls and WhatsApp. Lean 9.3 MB app, no wireless debugging, no Shizuku, no root. Run it on your own computer for local testing — no VPS needed. Control it with curl, a simple HTTP API, or the optional local web dashboard.">
   <meta name="theme-color" content="#2456d6">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <!-- GitHub Pages cannot send security headers, so the policy is declared here. Everything is served from this origin. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
   <!-- Optional for custom domains: https://github.com/OWNER/REPO. On OWNER.github.io it is detected automatically. -->
   <meta name="repository" content="https://github.com/mani1028/httpphone">
-  <!-- Leave empty until a signed APK is published. Then set the exact verified GitHub release asset URL. -->
-  <meta name="android-apk" content="https://github.com/mani1028/httpphone/releases/download/v0.2.5/HTTPPhone.apk">
-  <!-- Set this to HTTPPhone's public PhonePe Appstore listing URL once published. -->
-  <meta name="android-appstore" content="">
+  <!-- Direct APK: the page links the 9.3 MB build at frontend/public/downloads/HTTPPhone.apk (local gateway: /downloads/HTTPPhone.apk).
+       The older v0.2.5 GitHub release asset is a 30.5 MB build, so it is deliberately not linked here. -->
+  <meta name="android-apk" content="local">
+  <!-- Official PhonePe Appstore listing. -->
+  <meta name="android-appstore" content="https://www.phonepeappstore.com/apps/productivity/httpphone/com.httpphone.gateway?page=details&amp;id=com.httpphone.gateway">
   <meta property="og:type" content="website">
   <meta property="og:title" content="HTTPPhone — Self-hosted SMS, 2-way SIP voice &amp; WhatsApp gateway">
-  <meta property="og:description" content="Your Android phone as a simple HTTP API: SMS, built-in 2-way SIP voice and WhatsApp from the web portal or curl.">
+  <meta property="og:description" content="Your Android phone as a simple HTTP API. Run it on your own computer for local testing — no VPS needed. SMS, built-in 2-way SIP voice and WhatsApp from curl or the optional local dashboard.">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="assets/favicon.png" type="image/png" sizes="128x128">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
@@ -82,7 +83,7 @@
         <a href="#how">How it works</a>
         <a href="#channels">Channels</a>
         <a href="#api">API</a>
-        <a href="#quickstart">Open portal</a>
+        <a href="#quickstart" data-open-portal>Quick start</a>
         <a href="#docs">Docs</a>
       </nav>
       <div class="bar-actions">
@@ -100,19 +101,20 @@
     <section class="hero" aria-labelledby="hero-title">
       <div class="wrap hero-grid">
         <div class="hero-copy">
-          <p class="hero-label enter d-0"><span class="live-dot" aria-hidden="true"></span>Self-hosted SMS · 2-way SIP voice · WhatsApp</p>
-          <h1 id="hero-title" class="enter d-80">Your Android phone. <em>One simple HTTP API.</em></h1>
-          <p class="lede enter d-160">Turn your own Android phone into a self-hosted gateway for <strong>SMS</strong>, <strong>built-in 2-way SIP voice calls</strong> and <strong>WhatsApp</strong>. Send from the web portal or one <code>curl</code> request — no per-message or per-minute SaaS fees for developers.</p>
+          <p class="hero-label enter d-0"><span class="live-dot" aria-hidden="true"></span>Local testing · SMS · 2-way SIP voice · WhatsApp</p>
+          <h1 id="hero-title" class="enter d-80">Run on your own computer — <em>no VPS needed.</em></h1>
+          <p class="lede enter d-160">Turn your own Android phone into a local gateway for <strong>SMS</strong>, <strong>built-in 2-way SIP voice calls</strong> and <strong>WhatsApp</strong>. Clone the repo, run <code>./httpphone up</code> on your Mac or Linux laptop, install the one universal Android app, and point it at your computer's local URL. Then start testing with one <code>curl</code> request. No VPS, no cloud billing, no SaaS account.</p>
           <ul class="hero-chips enter d-240" aria-label="Highlights">
-            <li><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Lean 9.3 MB Android app</li>
+            <li><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>One 9.3 MB APK for everyone</li>
             <li><svg class="i" aria-hidden="true"><use href="#i-shield-check"/></svg>No wireless debugging</li>
             <li><svg class="i" aria-hidden="true"><use href="#i-shield-check"/></svg>No Shizuku, no root</li>
           </ul>
           <div class="cta-row enter d-320">
-            <a class="btn btn-primary btn-lg" href="#android-downloads"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Download for Android</a>
-            <a class="btn btn-ghost btn-lg" href="#how">How the portal works<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
+            <a class="btn btn-primary btn-lg" data-apk-download href="frontend/public/downloads/HTTPPhone.apk" download="HTTPPhone.apk"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Download 9.3 MB APK</a>
+            <a class="btn btn-ghost btn-lg" href="https://www.phonepeappstore.com/apps/productivity/httpphone/com.httpphone.gateway?page=details&amp;id=com.httpphone.gateway" target="_blank" rel="noopener noreferrer"><svg class="i" aria-hidden="true"><use href="#i-smartphone"/></svg>Official Download on PhonePe Appstore</a>
+            <a class="btn btn-ghost btn-lg" href="#quickstart">Quick Start (<code>./httpphone up</code>)<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
           </div>
-          <p class="hero-note enter d-400"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Uses your existing SIM plan · runs on your own computer or server</p>
+          <p class="hero-note enter d-400"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Runs on your own computer · same Wi-Fi as your phone · uses your existing SIM plan · no hosted account</p>
         </div>
 
         <figure class="stage enter-stage" aria-labelledby="hero-flow-caption">
@@ -120,12 +122,12 @@
             <div class="live-flow-head"><span class="live-dot" aria-hidden="true"></span>Live request flow</div>
             <div class="lf-node">
               <span class="tile"><svg class="i" aria-hidden="true"><use href="#i-code"/></svg></span>
-              <div><b>Your App / API</b><small>Portal clicks · curl / REST</small></div>
+              <div><b>Your App / API</b><small>curl / REST · optional dashboard</small></div>
             </div>
             <div class="lf-link" aria-hidden="true"><span class="lf-packet"></span><span class="lf-packet p2"></span></div>
             <div class="lf-node core">
               <span class="tile"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg></span>
-              <div><b>HTTPPhone Portal</b><small>Queues jobs · live logs · webhooks</small></div>
+              <div><b>Local Gateway</b><small>Your computer · queue · live logs · webhooks</small></div>
               <span class="badge ok">Online</span>
             </div>
             <div class="lf-link d-late" aria-hidden="true"><span class="lf-packet"></span><span class="lf-packet p2"></span></div>
@@ -147,7 +149,7 @@
     <!-- Highlights -->
     <section class="stats-strip" aria-label="HTTPPhone at a glance">
       <div class="wrap stats-grid">
-        <div class="stat reveal"><b>9.3 MB</b><span>Lean Android APK (ARM64 release)</span></div>
+        <div class="stat reveal"><b>9.3 MB</b><span>One universal APK for everyone</span></div>
         <div class="stat reveal d-80"><b>0</b><span>Wireless debugging, Shizuku or root needed</span></div>
         <div class="stat reveal d-160"><b>~50 MiB</b><span>RAM for the Voice Engine container</span></div>
         <div class="stat reveal d-240"><b>3</b><span>Channels: SMS, 2-way SIP voice, WhatsApp</span></div>
@@ -159,25 +161,18 @@
       <div class="wrap">
         <div class="section-head reveal">
           <p class="eyebrow">How it works</p>
-          <h2 id="how-title">How our HTTPPhone Portal works</h2>
-          <p>Three steps from a fresh install to your first SMS, call or WhatsApp message. Pair up to 10 Android phones per workspace and choose the sending phone in the portal or by device ID.</p>
+          <h2 id="how-title">How HTTPPhone works</h2>
+          <p>Three steps for local testing: run it on your own computer, install the one universal app, and point the app at your computer. No VPS needed.</p>
         </div>
         <ol class="steps steps-3">
-          <li class="step reveal"><span class="step-ico"><svg class="i" aria-hidden="true"><use href="#i-terminal"/></svg></span><h3>Start the gateway</h3><p>Run <code>./httpphone up</code> on your computer or server. It starts the portal, the API and the HTTPPhone Voice Engine, then prints the portal URL.</p><code class="step-cmd">./httpphone up</code></li>
-          <li class="step reveal d-120"><span class="step-ico"><svg class="i" aria-hidden="true"><use href="#i-qr-code"/></svg></span><h3>Install &amp; pair the 9.3 MB app</h3><p>Download <code>HTTPPhone.apk</code> on the phone (from the portal or with <code>./httpphone phone</code> over USB). Enter the portal URL and the 8-digit code from <code>./httpphone pair</code>. <strong>No wireless debugging, no Shizuku, no root</strong> — just normal Android permissions.</p><code class="step-cmd">./httpphone pair</code></li>
-          <li class="step reveal d-240"><span class="step-ico"><svg class="i" aria-hidden="true"><use href="#i-send"/></svg></span><h3>Send SMS, 2-way SIP calls &amp; WhatsApp</h3><p>Use the web portal or simple HTTP API calls (<code>curl</code> / REST). Follow live delivery logs in Activity, talk both ways through the built-in SIP voice audio, and receive signed webhooks in your backend.</p><code class="step-cmd">POST /v1/messages · POST /v1/calls</code></li>
+          <li class="step reveal"><span class="step-ico"><svg class="i" aria-hidden="true"><use href="#i-terminal"/></svg></span><h3>Run locally on your computer (<code>./httpphone up</code>)</h3><p>Clone the repo on your Mac or Linux laptop, on the same Wi-Fi as your phone, and run <code>./httpphone up</code>. It starts the local gateway, the API and the HTTPPhone Voice Engine, then prints your computer's LAN URL. No VPS, no cloud billing, no SaaS account.</p><code class="step-cmd">./httpphone up</code></li>
+          <li class="step reveal d-120"><span class="step-ico"><svg class="i" aria-hidden="true"><use href="#i-qr-code"/></svg></span><h3>Download the universal 9.3 MB APK</h3><p><code>HTTPPhone.apk</code> is the exact same app for every user — no custom rebuild per computer. No wireless debugging, no Shizuku, no root. Get the direct APK below or the <a href="https://www.phonepeappstore.com/apps/productivity/httpphone/com.httpphone.gateway?page=details&amp;id=com.httpphone.gateway" target="_blank" rel="noopener noreferrer">official PhonePe Appstore download</a>.</p><code class="step-cmd">HTTPPhone.apk · 9.3 MB</code></li>
+          <li class="step reveal d-240"><span class="step-ico"><svg class="i" aria-hidden="true"><use href="#i-send"/></svg></span><h3>Enter your computer's LAN URL &amp; pairing code in the app</h3><p>Open the app, enter your computer's local URL (for example <code>http://&lt;your-ip&gt;:8000</code>) and the 8-digit pairing code from <code>./httpphone pair</code>. Then start testing SMS, built-in 2-way SIP voice calls and WhatsApp right away with <code>curl</code> / the REST API, or the optional local web dashboard. <strong>No wireless debugging, no Shizuku, no root</strong> — just normal Android permissions.</p><code class="step-cmd">./httpphone pair</code></li>
+          
         </ol>
+        <p class="return"><svg class="i" aria-hidden="true"><use href="#i-layout-dashboard"/></svg><span><strong>Is the web portal needed?</strong> No — it is completely optional. It is just a local testing dashboard (<code>http://&lt;your-ip&gt;:8000</code>) to click Send, pair phones and view logs without memorizing <code>curl</code> commands. <small>Optional: deploy on a VPS later if you want 24/7 internet access.</small></span></p>
 
-        <div class="flow reveal" role="group" aria-label="Request flow from your backend to the carrier">
-          <div class="node"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-terminal"/></svg></span><b>Your backend</b><small>Any language. Plain HTTP and JSON.</small></div>
-          <div class="arrow" aria-hidden="true"><svg class="i"><use href="#i-arrow-right"/></svg></div>
-          <div class="node core"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg></span><b>HTTPPhone Portal</b><small>Auth, queue, status, webhooks.</small></div>
-          <div class="arrow" aria-hidden="true"><svg class="i"><use href="#i-arrow-right"/></svg></div>
-          <div class="node"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-smartphone"/></svg></span><b>Android phone</b><small>Runs jobs: SMS, SIP voice, WhatsApp.</small></div>
-          <div class="arrow" aria-hidden="true"><svg class="i"><use href="#i-arrow-right"/></svg></div>
-          <div class="node"><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-signal"/></svg></span><b>Carrier / recipient</b><small>SMS and calls leave the SIM.</small></div>
-        </div>
-        <p class="return"><svg class="i" aria-hidden="true"><use href="#i-webhook"/></svg>Status events and inbound SMS flow back to your backend as signed webhooks.</p>
+<p class="return"><svg class="i" aria-hidden="true"><use href="#i-webhook"/></svg>Status events and inbound SMS flow back to your backend as signed webhooks.</p>
       </div>
     </section>
 
@@ -497,15 +492,13 @@ HTTPPHONE_PROVIDER=handset
               </div>
             </div>
             <div class="download-actions">
-              <a class="btn btn-primary" data-apk-download href="https://github.com/mani1028/httpphone/releases"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg><span data-apk-label>View GitHub releases</span></a>
-              <a class="btn btn-ghost" href="#quickstart">Open portal</a>
-              <a class="btn btn-ghost" data-appstore-download hidden>
-                Get it on PhonePe Appstore<svg class="i" aria-hidden="true"><use href="#i-external-link"/></svg>
-              </a>
-            </div>
+              <a class="btn btn-primary" data-apk-download href="frontend/public/downloads/HTTPPhone.apk" download="HTTPPhone.apk"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg><span data-apk-label>Download 9.3 MB APK</span></a>
+              <a class="btn btn-ghost" data-appstore-download href="https://www.phonepeappstore.com/apps/productivity/httpphone/com.httpphone.gateway?page=details&amp;id=com.httpphone.gateway" target="_blank" rel="noopener noreferrer">Official Download on PhonePe Appstore<svg class="i" aria-hidden="true"><use href="#i-external-link"/></svg></a>
+              <a class="btn btn-ghost" href="#quickstart">Quick start</a>
+                          </div>
             <div class="download-notes">
-              <p class="download-note" data-apk-fallback>For a private Wi-Fi test, open your self-hosted HTTPPhone portal. In <strong>Phones → Add phone</strong>, choose <strong>Download test APK</strong> when enabled. The test APK is not a public release.</p>
-              <p class="download-note" data-apk-ready hidden>Open the downloaded APK to install HTTPPhone. If Android asks, allow installs from your browser.</p>
+              <p class="download-note" data-apk-fallback>Direct APK: the universal 9.3 MB <code>HTTPPhone.apk</code>. Running locally? Your own gateway also serves it at <code>http://&lt;your-ip&gt;:8000/downloads/HTTPPhone.apk</code>.</p>
+              <p class="download-note" data-apk-ready>Open the downloaded APK to install HTTPPhone. If Android asks, allow installs from your browser.</p>
               <p class="download-note"><a href="privacy.html">App privacy policy</a></p>
             </div>
           </section>
@@ -551,14 +544,14 @@ HTTPPHONE_PROVIDER=handset
       <div class="wrap">
         <div class="section-head">
           <h2 id="status-title">Project status</h2>
-          <p>Run HTTPPhone on your own server and pair an Android phone with an active SIM for direct SMS and calls.</p>
+          <p>Run HTTPPhone on your own computer and pair an Android phone with an active SIM for direct SMS and calls.</p>
         </div>
         <div class="status-grid">
           <div class="card">
             <h3>Included today</h3>
             <div class="rows">
               <div class="row-item"><span>SMS and calls through your Android SIM<small>Send and receive SMS, dial outbound calls, and track status in the portal or through signed webhooks.</small></span></div>
-              <div class="row-item"><span>Workspace setup and API keys<small>Create the first account with the startup code, pair phones, and copy encrypted API key secrets again from the portal.</small></span></div>
+              <div class="row-item"><span>Workspace setup and API keys<small>On your own computer the optional local dashboard opens directly with no login. Pair phones and copy API keys there, or use <code>./httpphone pair</code> and <code>./httpphone key</code>.</small></span></div>
               <div class="row-item"><span>Activity and OTP<small>Browse SMS, voice and WhatsApp history with filters and pagination. Send API requests, one-time codes and opt-in campaigns through your paired phones.</small></span></div>
               <div class="row-item"><span><a href="docs/WHATSAPP-PHONE.md" data-doc="docs/WHATSAPP-PHONE.md">WhatsApp through a paired phone</a><small>Send test messages from the WhatsApp account signed in on the phone. Enable Android Accessibility and keep the phone and WhatsApp unlocked. Delivery and read receipts are unavailable.</small></span><span class="badge warn">Testing only</span></div>
               <div class="row-item"><span><a href="docs/WEB-CALLS.md" data-doc="docs/WEB-CALLS.md">Browser voice calls over HTTPS</a><small>Share a call link and test with the built-in echo agent. The optional AI agent needs a provider key. Live AI calls still need verification.</small></span><span class="badge warn">Preview</span></div>
@@ -569,7 +562,7 @@ HTTPPHONE_PROVIDER=handset
             <div class="rows">
               <div class="row-item"><span><a href="#android-downloads">Android downloads</a><small>Download the signed Android app and connect it to your self-hosted gateway.</small></span></div>
               <div class="row-item"><span>Physical phone and carrier testing<small>Delivery receipts, dual SIM, reboot and Android battery behaviour still need broader testing across phones and carriers.</small></span></div>
-              <div class="row-item"><span>Self-hosted gateway<small>The current deployment uses one gateway process per SQLite database. A managed, multi-tenant service is planned.</small></span></div>
+              <div class="row-item"><span>Self-hosted gateway<small>You run one gateway process per SQLite database on your own computer. There is no hosted service or account. Optional: deploy on a VPS later if you want 24/7 internet access.</small></span></div>
               <div class="row-item"><span>Official WhatsApp Business API<small>Production WhatsApp delivery requires a separate official integration.</small></span><span class="badge idle">Unavailable</span></div>
               <div class="row-item"><span><a href="docs/BLUETOOTH-VOICE.md" data-doc="docs/BLUETOOTH-VOICE.md">SIM + AI over Bluetooth</a><small>Keep the SIM in Android and pair it with a Linux Bluetooth bridge. Use the same HTTPPhone API key and signed webhooks. Calls default to 10 minutes. Real handset and carrier audio still need verification.</small></span><span class="badge warn">Pilot</span></div>
             </div>
@@ -582,30 +575,30 @@ HTTPPHONE_PROVIDER=handset
     <section class="section" id="quickstart" aria-labelledby="qs-title">
       <div class="wrap">
         <div class="section-head">
-          <h2 id="qs-title">Open your HTTPPhone portal</h2>
-          <p>Enter the HTTPS address of your self-hosted gateway. If someone else hosts your workspace, ask them for the address.</p>
+          <h2 id="qs-title">Quick Start: run locally, install, connect — no VPS needed</h2>
+          <p>Already running HTTPPhone on your computer? Enter its local address (for example <code>http://&lt;your-ip&gt;:8000</code>) to open the optional local dashboard. <code>./httpphone up</code> opens it directly with no login.</p>
         </div>
         <form class="portal-launch" data-portal-launch hidden>
           <label for="portal-url">Gateway address</label>
           <div class="portal-input">
-            <input id="portal-url" name="portal-url" type="url" placeholder="https://gateway.example.com"
+            <input id="portal-url" name="portal-url" type="url" placeholder="http://192.168.1.20:8000"
               required maxlength="2048" autocomplete="url" spellcheck="false">
             <button class="btn btn-primary" type="submit">Open portal<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
           </div>
         </form>
-        <p class="portal-help">Hosting your own workspace? <a href="docs/DEPLOYMENT.md" data-doc="docs/DEPLOYMENT.md">Deploy the gateway and portal</a>.</p>
+        <p class="portal-help">Optional: deploy on a VPS later if you want 24/7 internet access. <a href="docs/DEPLOYMENT.md" data-doc="docs/DEPLOYMENT.md">Deployment notes</a>.</p>
         <div class="qs">
           <div class="qs-step">
             <span class="qs-num" aria-hidden="true">1</span>
-            <div><h3>Install HTTPPhone</h3><p><a href="#android-downloads">Download the Android app</a> and open the APK to install it.</p></div>
+            <div><h3>Run locally on your computer</h3><p>Clone the repo on your Mac or Linux laptop (same Wi-Fi as your phone) and run <code>./httpphone up</code>. No VPS, no cloud billing, no SaaS account. The optional local dashboard opens straight away — no login.</p></div>
           </div>
           <div class="qs-step">
             <span class="qs-num" aria-hidden="true">2</span>
-            <div><h3>Sign in and add your phone</h3><p>In the portal, go to <strong>Phones → Add phone</strong> to get an 8-digit pairing code.</p></div>
+            <div><h3>Download the universal APK</h3><p><a href="frontend/public/downloads/HTTPPhone.apk" download="HTTPPhone.apk" data-apk-download>Download HTTPPhone.apk</a> (9.3 MB, the same app for everyone) or use the <a href="https://www.phonepeappstore.com/apps/productivity/httpphone/com.httpphone.gateway?page=details&amp;id=com.httpphone.gateway" target="_blank" rel="noopener noreferrer">official PhonePe Appstore download</a>, then open it to install.</p></div>
           </div>
           <div class="qs-step">
             <span class="qs-num" aria-hidden="true">3</span>
-            <div><h3>Pair and start the gateway</h3><p>Enter the gateway address and pairing code in the app. Choose <strong>SMS only</strong> or <strong>Calls only</strong> if you only need one service. Allow its permissions and tap <strong>Start gateway</strong>. Once your phone shows <strong>Online</strong> in the portal, try sending a test SMS to your own number.</p></div>
+            <div><h3>Enter your computer's LAN URL &amp; pairing code</h3><p>In the portal open <strong>Phones → Add phone</strong> for an 8-digit code, then enter your computer's local URL (or VPS URL) and the code in the app. Choose <strong>SMS only</strong> or <strong>Calls only</strong> if you only need one service. Allow its permissions and tap <strong>Start gateway</strong>. Once your phone shows <strong>Online</strong> in the portal, try sending a test SMS to your own number.</p></div>
           </div>
         </div>
       </div>
@@ -664,6 +657,10 @@ HTTPPHONE_PROVIDER=handset
             <div class="answer"><p>A browser call can last up to 10 minutes by default. Set <code>HTTPPHONE_WEB_CALL_SECONDS</code> on your server to change that limit. The invite link expires after 60 seconds by default if nobody joins. The Android phone and its carrier handle SIM calls. <a href="docs/WEB-CALLS.md" data-doc="docs/WEB-CALLS.md">Browser call setup</a>.</p></div>
           </details>
           <details>
+            <summary>Do I need a VPS or the web portal?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+            <div class="answer"><p>No. For testing, run <code>./httpphone up</code> on your own computer — no VPS needed. The web portal is completely optional: it is just a local testing dashboard (<code>http://&lt;your-ip&gt;:8000</code>) to click Send, pair phones and view logs without memorizing <code>curl</code> commands. Optional: deploy on a VPS later if you want 24/7 internet access.</p></div>
+          </details>
+          <details>
             <summary>Do I need a public URL?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
             <div class="answer"><p>The phone has to reach your gateway, and your backend does too. On a private network or tunnel that can be plain HTTP with a debug build. For anything public, use HTTPS. The Android app requires it for public hosts, and webhook endpoints must be HTTPS.</p></div>
           </details>
@@ -689,7 +686,7 @@ HTTPPHONE_PROVIDER=handset
           </details>
           <details>
             <summary>Is it production-ready?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
-            <div class="answer"><p>It is a pilot. Automated tests pass, while carrier acceptance on physical devices and a hosted multi-tenant release are still ahead. Start with a consented test number and review the <a href="#status">project status</a> first.</p></div>
+            <div class="answer"><p>It is a pilot. Automated tests pass, while carrier acceptance on physical devices is still being verified. Start with a consented test number and review the <a href="#status">project status</a> first.</p></div>
           </details>
         </div>
       </div>
@@ -700,7 +697,7 @@ HTTPPHONE_PROVIDER=handset
       <div class="wrap">
         <div class="cta-band">
           <h2 id="cta-title">Turn the phone in your drawer into an API</h2>
-          <p>Install the Android app, then pair your phone with your self-hosted gateway.</p>
+          <p>Run it on your own computer, install the Android app, and pair your phone. No VPS needed.</p>
           <div class="cta-row">
             <a class="btn btn-light btn-lg" href="#android-downloads">Download for Android<svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a>
             <a class="btn btn-outline-light btn-lg" href="docs/DEVELOPER.md" data-doc="docs/DEVELOPER.md"><svg class="i" aria-hidden="true"><use href="#i-book-open"/></svg>Read the docs</a>

@@ -118,6 +118,9 @@ cmd_up() {
     *) die "Unknown option: $1  (see ./httpphone help)";;
   esac; done
   say "${B}HTTPPhone up${N}"
+  # Self-hosted local mode: the portal opens straight into the workspace (no login wall).
+  # Opt out with HTTPPHONE_LOCAL_OPEN=0 ./httpphone up (then the normal sign-in applies).
+  export HTTPPHONE_LOCAL_OPEN="${HTTPPHONE_LOCAL_OPEN:-1}"
   if [ -x .venv/bin/python ]; then ok "Python venv"; elif command -v python3 >/dev/null 2>&1; then ok "python3 found (venv will be created)"; else die "Python 3 is required."; fi
   if command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then ok "Node $(node -v)"; else die "Node.js 18+ is required to build the portal."; fi
   if [ "$docker" = 1 ]; then if ensure_docker; then ok "Docker is running"; fi; fi

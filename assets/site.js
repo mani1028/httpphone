@@ -121,37 +121,15 @@
       return null
     }
   }
-  const apkSource = $('meta[name="android-apk"]')?.content.trim()
-  // Only enable direct GitHub download when a concrete APK asset URL is configured.
-  // Never guess a latest-download URL: the repository may not have a published release.
-  const configuredApk = configuredUrl('android-apk', ['github.com'])
-  const apk = repository && configuredApk &&
-    configuredApk.href.startsWith(`${repository}/releases/download/`) &&
-    configuredApk.pathname.endsWith('.apk') && !configuredApk.search && !configuredApk.hash
-    ? configuredApk.href : null
-  const apkLink = $('[data-apk-download]')
-  if (apkLink) {
-    const showApk = (url) => {
-      apkLink.href = url
-      const label = $('[data-apk-label]', apkLink)
-      const fallback = $('[data-apk-fallback]')
-      const ready = $('[data-apk-ready]')
-      if (label) label.textContent = 'Download APK'
-      if (fallback) fallback.hidden = true
-      if (ready) ready.hidden = false
-    }
-    if (apk) showApk(apk)
-    else if (apkSource === 'local' && location.protocol !== 'file:') {
-      const path = 'frontend/public/downloads/HTTPPhone.apk'
-      fetch(path, { method: 'HEAD' }).then(response => {
-        const type = response.headers.get('content-type')?.split(';')[0]
-        if (response.ok && ['application/vnd.android.package-archive', 'application/octet-stream'].includes(type)) {
-          apkLink.download = 'HTTPPhone.apk'
-          showApk(path)
-        }
-      }).catch(() => {})
-    }
-  }
+  /* Direct 9.3 MB APK. The same relative file works on GitHub Pages (once it is committed),
+     from file://, and under the local gateway's /site/ (the gateway serves that path).
+     The older GitHub release asset is a different, larger build, so it is not used here. */
+  const localApk = 'frontend/public/downloads/HTTPPhone.apk'
+  $$('[data-apk-download]').forEach(link => {
+    link.href = localApk
+    link.setAttribute('download', 'HTTPPhone.apk')
+  })
+
   const store = configuredUrl('android-appstore', [
     'www.phonepeappstore.com', 'phonepeappstore.com', 'www.indusappstore.com', 'indusappstore.com',
   ])
@@ -175,8 +153,10 @@
       } catch {
         url = null
       }
-      if (!url || url.protocol !== 'https:' || url.username || url.password) {
-        address.setCustomValidity('Enter an HTTPS gateway address without a username or password.')
+      const localHttp = url && url.protocol === 'http:' &&
+        (/^(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/.test(url.hostname) || url.hostname.endsWith('.local'))
+      if (!url || (url.protocol !== 'https:' && !localHttp) || url.username || url.password) {
+        address.setCustomValidity('Enter your gateway address (https://, or http:// for your computer on the local Wi-Fi) without a username or password.')
         address.reportValidity()
         return
       }
@@ -214,5 +194,16 @@
       })
     }, { rootMargin: '0px 0px -8% 0px', threshold: 0.1 })
     revealables.forEach(el => revealer.observe(el))
+  }
+
+  /* Only when the local gateway serves this page at /site/ does "Open portal" jump to that gateway's portal (/).
+     On GitHub Pages (*.github.io) or file://, "/" would not be a portal, so the link stays on #quickstart. */
+  const openPortal = $('[data-open-portal]')
+  const servedByGateway = (location.protocol === 'http:' || location.protocol === 'https:') &&
+    !location.hostname.endsWith('.github.io') &&
+    (location.pathname === '/site' || location.pathname.startsWith('/site/'))
+  if (openPortal && servedByGateway) {
+    openPortal.href = '/'
+    openPortal.textContent = 'Open portal'
   }
 })()

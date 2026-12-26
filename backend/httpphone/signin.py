@@ -7,6 +7,7 @@ cookie based and are unaffected.
 """
 
 import hmac
+import os
 import json
 import logging
 from typing import Any
@@ -17,6 +18,27 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import accounts
 from .store import Actor, Problem
+
+
+def local_open_enabled() -> bool:
+    """Self-hosted local mode: ./httpphone up sets HTTPPHONE_LOCAL_OPEN=1 so the portal on this
+    computer or LAN opens straight into the workspace without a sign-in. Off unless explicitly enabled,
+    so public deployments and the test suite keep the normal sign-in."""
+    return os.environ.get("HTTPPHONE_LOCAL_OPEN", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def cross_site_browser_request(request: Request) -> bool:
+    """True when a browser says the request came from another site (blocks other websites from driving a local-open gateway)."""
+    if request.headers.get("sec-fetch-site", "").lower() == "cross-site":
+        return True
+    origin = request.headers.get("origin")
+    if origin and urlsplit(origin).netloc != request.headers.get("host", ""):
+        return True
+    return False
+
+
+def main_local_open(request: Request) -> bool:
+    return local_open_enabled() and not cross_site_browser_request(request)
 
 security_log = logging.getLogger("httpphone.security")
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
@@ -126,6 +148,7 @@ def mount(app, client_address, uses_https, permit):
         store = store_of(request)
         session = session_from_request(request, uses_https)
         return {
+            "local_open": main_local_open(request),
             "setup_required": accounts.setup_needed(store),
             "passkeys": accounts.passkeys_exist(store),
             "session": ({"username": session["username"], "workspace": session["workspace"], "csrf": session["csrf"],

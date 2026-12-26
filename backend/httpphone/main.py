@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import Depends, FastAPI, Header, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi import Path as PathParam
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
@@ -263,6 +263,8 @@ def uses_https(request: Request) -> bool:
     return request.url.scheme == "https"
 
 
+
+
 def actor(request: Request) -> Actor:
     return Actor(getattr(request.state, "actor", "anonymous"), client_address(request))
 
@@ -278,6 +280,11 @@ def identity(
             request.state.actor = f"user:{session['username']}"
             request.state.key_device = ""
             return session["workspace"], "admin"
+        if signin.local_open_enabled() and not signin.cross_site_browser_request(request):
+            settings = request.app.state.store.settings
+            request.state.actor = "local-open"
+            request.state.key_device = ""
+            return settings.live_workspace or "local", "admin"
     workspace, scope, who, device = request.app.state.store.authenticate_actor(
         credentials.credentials if credentials else ""
     )
@@ -1416,6 +1423,53 @@ def create_app(settings=None, transport=None):
             @app.get("/favicon.ico", include_in_schema=False)
             def favicon():
                 return FileResponse(dist / "favicon.png", media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+    # Root marketing website (index.html + assets/) served at /site/.
+    # Kept separate from the portal's /assets mount, which serves frontend/dist/assets.
+    site_index = root / "index.html"
+    site_assets = root / "assets"
+    if site_index.is_file():
+        site_headers = {"Cache-Control": "no-cache"}
+
+        @app.get("/site", include_in_schema=False)
+        def marketing_site_redirect():
+            # Trailing slash so the page's relative assets/... URLs resolve under /site/.
+            return RedirectResponse("/site/", status_code=307)
+
+        @app.get("/site/", include_in_schema=False)
+        def marketing_site():
+            return FileResponse(site_index, media_type="text/html; charset=utf-8", headers=site_headers)
+
+        if site_assets.is_dir():
+            app.mount("/site/assets", StaticFiles(directory=site_assets), name="marketing-assets")
+
+        site_pages = {"privacy.html": "text/html; charset=utf-8",
+                      "README.md": "text/markdown; charset=utf-8",
+                      "THIRD_PARTY_NOTICES.md": "text/plain; charset=utf-8"}
+        for page_name, media in site_pages.items():
+            if (root / page_name).is_file():
+                def site_page(name=page_name, media_type=media):
+                    return FileResponse(root / name, media_type=media_type, headers=site_headers)
+                app.add_api_route(f"/site/{page_name}", site_page, methods=["GET"], include_in_schema=False)
+
+        @app.api_route("/site/frontend/public/downloads/HTTPPhone.apk", methods=["GET", "HEAD"], include_in_schema=False)
+        def marketing_site_apk():
+            # The marketing page links the APK relatively so the same link works on GitHub Pages and file://.
+            # Under /site/ that relative link lands here; serve the same lean release APK as /downloads/HTTPPhone.apk.
+            if not release_apk.is_file():
+                raise Problem(404, "A release APK has not been published")
+            return FileResponse(release_apk, filename="HTTPPhone.apk", media_type="application/vnd.android.package-archive",
+                                headers={"Cache-Control": "no-cache"})
+
+        @app.get("/site/docs/{name}", include_in_schema=False)
+        def marketing_doc(name: str):
+            if not re.fullmatch(r"[A-Za-z0-9._-]+\.md", name) or ".." in name:
+                raise Problem(404, "Not found")
+            doc = root / "docs" / name
+            if not doc.is_file():
+                raise Problem(404, "Not found")
+            return FileResponse(doc, media_type="text/markdown; charset=utf-8",
+                                headers={"Cache-Control": "no-cache", "Content-Disposition": "inline"})
 
     return app
 

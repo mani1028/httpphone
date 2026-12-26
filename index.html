@@ -593,14 +593,52 @@ HTTPPHONE_PROVIDER=handset
               <p class="guide-note"><code>./httpphone up</code> starts the Gateway, the local Portal and the Voice Engine on your computer, and prints your portal URL.</p>
               <div class="code guide-code"><div class="code-head"><span>Terminal — get a pairing code</span><button type="button" class="copy" data-copy="guide-pair"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div><pre><code id="guide-pair">./httpphone pair</code></pre></div>
               <p class="guide-note"><code>./httpphone pair</code> prints your computer's LAN URL and a one-time 8-digit pairing code.</p>
-              <div class="guide-options">
-                <div class="guide-option">
-                  <h4>Optional: 24/7 VPS deployment</h4>
-                  <p>Want access from the internet around the clock? Run the same repo on any Linux VPS with <code>HTTPPHONE_LOCAL_OPEN=0</code> behind HTTPS (the bundled Caddy reverse proxy or nginx). The portal then asks for your gateway password instead of opening directly. <a href="docs/DEPLOYMENT.md" data-doc="docs/DEPLOYMENT.md">Deployment notes</a>.</p>
+              <div class="vps-card reveal" id="vps">
+                <div class="vps-head">
+                  <h4>Deploy on a VPS (24/7)</h4>
+                  <span class="guide-tag">Linux VPS · Docker · HTTPS</span>
                 </div>
+                <p>Want your gateway reachable from the internet around the clock? Copy and paste these steps on any Linux VPS with Docker and the Compose plugin. This uses the repo's production layout: the gateway runs in Docker and the bundled Caddy proxy serves it over HTTPS on ports 80 and 443. The portal asks you to sign in with your account instead of opening directly.</p>
+                <ol class="vps-steps">
+                  <li>
+                    <b>Clone onto your Linux VPS</b>
+                    <div class="code guide-code"><div class="code-head"><span>VPS — get the code</span><button type="button" class="copy" data-copy="vps-clone"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div><pre><code id="vps-clone">git clone https://github.com/mani1028/httpphone.git &amp;&amp; cd httpphone</code></pre></div>
+                  </li>
+                  <li>
+                    <b>Configure and start with HTTPS</b>
+                    <p>Point your domain's DNS record at the VPS and open ports 80 and 443 first. Replace <code>gateway.example.com</code> with your domain.</p>
+                    <div class="code guide-code"><div class="code-head"><span>VPS — configure + start</span><button type="button" class="copy" data-copy="vps-up"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div><pre><code id="vps-up">cp .env.example .env
+echo 'HTTPPHONE_DOMAIN=gateway.example.com' &gt;&gt; .env
+docker compose -f compose.yaml -f compose.prod.yaml up -d --build</code></pre></div>
+                    <p class="guide-note">Caddy gets and renews the HTTPS certificate automatically. Only Caddy is reachable from the internet; the gateway's port 8000 stays private.</p>
+                  </li>
+                  <li>
+                    <b>Create your portal account, pair your phone &amp; grab your API key</b>
+                    <div class="code guide-code"><div class="code-head"><span>VPS — first-run setup code</span><button type="button" class="copy" data-copy="vps-setup"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div><pre><code id="vps-setup">docker compose -f compose.yaml -f compose.prod.yaml exec gateway cat /app/data/setup-code.txt</code></pre></div>
+                    <p class="guide-note">Open <code>https://&lt;your-domain&gt;/</code>, enter the setup code, and choose a username and a password of at least 12 characters. Then open <strong>Phones → Add phone</strong> for an 8-digit pairing code, and create an API key in <strong>Settings</strong>. In the Android app, enter <code>https://&lt;your-domain&gt;</code> and the pairing code.</p>
+                  </li>
+                  <li>
+                    <b>Test &amp; use from your app</b>
+                    <div class="code guide-code"><div class="code-head"><span>VPS — test SMS over HTTPS</span><button type="button" class="copy" data-copy="vps-curl"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div><pre><code id="vps-curl">curl -sS -X POST https://&lt;your-domain&gt;/v1/messages \
+  -H "Authorization: Bearer $KEY" \
+  -H "Idempotency-Key: demo-sms-1" \
+  -H "Content-Type: application/json" \
+  -d '{"provider":"handset","recipient":"+12025550123","text":"Hello from HTTPPhone"}'</code></pre></div>
+                    <p class="guide-note">Set <code>KEY</code> to the API key you created in the portal. <a href="docs/DEPLOYMENT.md" data-doc="docs/DEPLOYMENT.md">Full deployment notes</a>.</p>
+                  </li>
+                </ol>
+                <details class="vps-lab">
+                  <summary>Quick test on a VPS without a domain (HTTP, lab only)</summary>
+                  <p>For a short test you can publish port 8000 over plain HTTP with the repo's test layout. It has no TLS, so don't use it for production.</p>
+                  <div class="code guide-code"><div class="code-head"><span>VPS — lab test, no TLS</span><button type="button" class="copy" data-copy="vps-lab"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div><pre><code id="vps-lab">cp .env.example .env
+docker compose -f compose.yaml -f compose.test-vps.yaml up -d --build</code></pre></div>
+                  <p class="guide-note">Then open <code>http://&lt;your-vps-ip&gt;:8000/</code>. The release app expects HTTPS on public hosts, so use this only for API checks.</p>
+                </details>
+              </div>
+              <div class="guide-options guide-options-single">
                 <div class="guide-option">
                   <h4>Host this website on GitHub Pages</h4>
-                  <p>Fork or push the repo to GitHub, then open <strong>Settings → Pages → Deploy from branch</strong> and choose <code>main</code> and <code>/ (root)</code>. This marketing and download page goes live for free. GitHub Pages only serves the website; the gateway itself runs on your computer.</p>
+                  <p>Fork or push the repo to GitHub, then open <strong>Settings → Pages → Deploy from branch</strong> and choose <code>main</code> and <code>/ (root)</code>. This marketing and download page goes live for free. GitHub Pages only serves the website; the gateway itself runs on your computer or VPS.</p>
                 </div>
               </div>
             </div>

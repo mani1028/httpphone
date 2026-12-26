@@ -594,3 +594,20 @@ table.t code, .inline code, .faq code, .card code { font-size: 0.84em; padding: 
 @media (max-width: 760px) {
   .guide-code pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 }
+
+/* VPS deployment card */
+.vps-card { margin-top: 1.2rem; padding: 1.2rem 1.3rem; border: 1px solid var(--line); border-radius: 14px; background: var(--soft); }
+.vps-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.vps-head h4 { margin: 0; font-size: 1.08rem; }
+.vps-card > p { margin: 0.5rem 0 0; color: var(--muted); font-size: 0.93rem; }
+.vps-steps { list-style: none; margin: 0.9rem 0 0; padding: 0; display: grid; gap: 0.9rem; counter-reset: vps; }
+.vps-steps > li { counter-increment: vps; position: relative; padding-left: 2rem; }
+.vps-steps > li::before { content: counter(vps); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 1.45rem; height: 1.45rem; border-radius: 50%; background: var(--accent); color: #fff; font-size: 0.78rem; font-weight: 700; }
+.vps-steps > li > b { display: block; margin-bottom: 0.2rem; }
+.vps-steps p { margin: 0.25rem 0; color: var(--muted); font-size: 0.9rem; }
+.vps-steps .guide-code, .vps-lab .guide-code { margin: 0.5rem 0; }
+.vps-lab { margin-top: 1rem; padding-top: 0.8rem; border-top: 1px dashed var(--line); }
+.vps-lab summary { cursor: pointer; font-weight: 650; font-size: 0.93rem; }
+.vps-lab p { color: var(--muted); font-size: 0.9rem; margin: 0.4rem 0; }
+.guide-options-single { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 760px) { .vps-card { padding: 1rem; } }

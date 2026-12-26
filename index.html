@@ -81,6 +81,7 @@
       </a>
       <nav id="nav" class="nav" aria-label="Primary">
         <a href="#how">How it works</a>
+        <a href="#quickstart">Host &amp; use</a>
         <a href="#channels">Channels</a>
         <a href="#api">API</a>
         <a href="#quickstart" data-open-portal>Quick start</a>
@@ -572,12 +573,75 @@ HTTPPHONE_PROVIDER=handset
     </section>
 
     <!-- Quick start -->
+    <!-- Host & use guide -->
     <section class="section" id="quickstart" aria-labelledby="qs-title">
       <div class="wrap">
         <div class="section-head">
-          <h2 id="qs-title">Quick Start: run locally, install, connect — no VPS needed</h2>
-          <p>Already running HTTPPhone on your computer? Enter its local address (for example <code>http://&lt;your-ip&gt;:8000</code>) to open the optional local dashboard. <code>./httpphone up</code> opens it directly with no login.</p>
+          <p class="eyebrow">Host &amp; use</p>
+          <h2 id="qs-title">Host your own copy, connect your phone, use the portal &amp; API</h2>
+          <p>Everything runs on your own computer — no VPS needed. Copy the commands below, pair your Android phone, then send from the portal or with <code>curl</code>.</p>
         </div>
+
+        <div class="guide">
+          <div class="guide-step reveal" id="host">
+            <span class="qs-num" aria-hidden="true">1</span>
+            <div class="guide-body">
+              <h3>Host your own copy <span class="guide-tag">Local computer — no VPS needed</span></h3>
+              <p>Clone the repo on your Mac or Linux laptop, on the same Wi-Fi as your phone. Needs Docker Desktop, Python 3 and Node 18+.</p>
+              <div class="code guide-code"><div class="code-head"><span>Terminal — get the code</span><button type="button" class="copy" data-copy="guide-clone"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div><pre><code id="guide-clone">git clone https://github.com/mani1028/httpphone.git &amp;&amp; cd httpphone</code></pre></div>
+              <div class="code guide-code"><div class="code-head"><span>Terminal — start your gateway</span><button type="button" class="copy" data-copy="guide-up"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div><pre><code id="guide-up">./httpphone up</code></pre></div>
+              <p class="guide-note"><code>./httpphone up</code> starts the Gateway, the local Portal and the Voice Engine on your computer, and prints your portal URL.</p>
+              <div class="code guide-code"><div class="code-head"><span>Terminal — get a pairing code</span><button type="button" class="copy" data-copy="guide-pair"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div><pre><code id="guide-pair">./httpphone pair</code></pre></div>
+              <p class="guide-note"><code>./httpphone pair</code> prints your computer's LAN URL and a one-time 8-digit pairing code.</p>
+              <div class="guide-options">
+                <div class="guide-option">
+                  <h4>Optional: 24/7 VPS deployment</h4>
+                  <p>Want access from the internet around the clock? Run the same repo on any Linux VPS with <code>HTTPPHONE_LOCAL_OPEN=0</code> behind HTTPS (the bundled Caddy reverse proxy or nginx). The portal then asks for your gateway password instead of opening directly. <a href="docs/DEPLOYMENT.md" data-doc="docs/DEPLOYMENT.md">Deployment notes</a>.</p>
+                </div>
+                <div class="guide-option">
+                  <h4>Host this website on GitHub Pages</h4>
+                  <p>Fork or push the repo to GitHub, then open <strong>Settings → Pages → Deploy from branch</strong> and choose <code>main</code> and <code>/ (root)</code>. This marketing and download page goes live for free. GitHub Pages only serves the website; the gateway itself runs on your computer.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="guide-step reveal" id="connect-phone">
+            <span class="qs-num" aria-hidden="true">2</span>
+            <div class="guide-body">
+              <h3>Connect your Android phone</h3>
+              <p>Install HTTPPhone from the <a href="https://www.phonepeappstore.com/apps/productivity/httpphone/com.httpphone.gateway?page=details&amp;id=com.httpphone.gateway" target="_blank" rel="noopener noreferrer">official PhonePe Appstore</a> or <a href="frontend/public/downloads/HTTPPhone.apk" download="HTTPPhone.apk" data-apk-download>download the universal 9.3 MB APK</a>.</p>
+              <p>Open the app, enter your computer's LAN URL (for example <code>http://&lt;your-ip&gt;:8000</code>) or your VPS URL, and the pairing code from <code>./httpphone pair</code>. Allow the requested permissions and tap <strong>Start gateway</strong>. No root, no wireless debugging, no SaaS signup.</p>
+              <div class="download-actions">
+                <a class="btn btn-primary" href="https://www.phonepeappstore.com/apps/productivity/httpphone/com.httpphone.gateway?page=details&amp;id=com.httpphone.gateway" target="_blank" rel="noopener noreferrer">Official Download on PhonePe Appstore</a>
+                <a class="btn btn-ghost" data-apk-download href="frontend/public/downloads/HTTPPhone.apk" download="HTTPPhone.apk"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Download 9.3 MB APK</a>
+              </div>
+            </div>
+          </div>
+
+          <div class="guide-step reveal" id="use-portal">
+            <span class="qs-num" aria-hidden="true">3</span>
+            <div class="guide-body">
+              <h3>Use the portal &amp; REST API</h3>
+              <p>Open <code>http://&lt;your-computer-ip&gt;:8000/</code> in your browser. On your own computer, local-open mode takes you straight into your dashboard — no login wall.</p>
+              <dl class="guide-portal">
+                <div><dt>Home</dt><dd>Check the gateway, Voice Engine and paired phone status.</dd></div>
+                <div><dt>Send</dt><dd>Test SMS, 2-way SIP calls (including the <code>*43</code> echo test) and WhatsApp.</dd></div>
+                <div><dt>Phones</dt><dd>View connected phones and generate pairing codes.</dd></div>
+                <div><dt>Activity</dt><dd>Inspect message and call logs.</dd></div>
+                <div><dt>Settings</dt><dd>Grab your API key, and configure webhooks and sending limits.</dd></div>
+              </dl>
+              <p>Prefer the command line? Grab your API key and send a test SMS:</p>
+              <div class="code guide-code"><div class="code-head"><span>Terminal — API key + test SMS</span><button type="button" class="copy" data-copy="guide-curl"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span></button></div><pre><code id="guide-curl"><span class="c"># Print your local admin API key</span>
+KEY=$(./httpphone key)
+
+<span class="c"># Send a test SMS through the paired phone</span>
+curl -sS -X POST http://&lt;your-computer-ip&gt;:8000/v1/messages \
+  -H "Authorization: Bearer $KEY" \
+  -H "Idempotency-Key: demo-sms-1" \
+  -H "Content-Type: application/json" \
+  -d '{"provider":"handset","recipient":"+12025550123","text":"Hello from HTTPPhone"}'</code></pre></div>
+              <p class="guide-note">Every send needs an <code>Idempotency-Key</code>: repeating the same key returns the original job instead of sending twice. <code>POST /api/v1/sms/send</code> is an alias for the same SMS request. More examples, including the 2-way SIP echo call, are in the <a href="#api">API examples</a>.</p>
         <form class="portal-launch" data-portal-launch hidden>
           <label for="portal-url">Gateway address</label>
           <div class="portal-input">
@@ -586,19 +650,7 @@ HTTPPHONE_PROVIDER=handset
             <button class="btn btn-primary" type="submit">Open portal<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
           </div>
         </form>
-        <p class="portal-help">Optional: deploy on a VPS later if you want 24/7 internet access. <a href="docs/DEPLOYMENT.md" data-doc="docs/DEPLOYMENT.md">Deployment notes</a>.</p>
-        <div class="qs">
-          <div class="qs-step">
-            <span class="qs-num" aria-hidden="true">1</span>
-            <div><h3>Run locally on your computer</h3><p>Clone the repo on your Mac or Linux laptop (same Wi-Fi as your phone) and run <code>./httpphone up</code>. No VPS, no cloud billing, no SaaS account. The optional local dashboard opens straight away — no login.</p></div>
-          </div>
-          <div class="qs-step">
-            <span class="qs-num" aria-hidden="true">2</span>
-            <div><h3>Download the universal APK</h3><p><a href="frontend/public/downloads/HTTPPhone.apk" download="HTTPPhone.apk" data-apk-download>Download HTTPPhone.apk</a> (9.3 MB, the same app for everyone) or use the <a href="https://www.phonepeappstore.com/apps/productivity/httpphone/com.httpphone.gateway?page=details&amp;id=com.httpphone.gateway" target="_blank" rel="noopener noreferrer">official PhonePe Appstore download</a>, then open it to install.</p></div>
-          </div>
-          <div class="qs-step">
-            <span class="qs-num" aria-hidden="true">3</span>
-            <div><h3>Enter your computer's LAN URL &amp; pairing code</h3><p>In the portal open <strong>Phones → Add phone</strong> for an 8-digit code, then enter your computer's local URL (or VPS URL) and the code in the app. Choose <strong>SMS only</strong> or <strong>Calls only</strong> if you only need one service. Allow its permissions and tap <strong>Start gateway</strong>. Once your phone shows <strong>Online</strong> in the portal, try sending a test SMS to your own number.</p></div>
+            </div>
           </div>
         </div>
       </div>
